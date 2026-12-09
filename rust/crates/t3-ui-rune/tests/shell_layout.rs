@@ -2103,6 +2103,9 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
         "the edited row's chord is replaced in the same write"
     );
 
+    // A utility page's footer is Back alone; Settings is a press away once it closes.
+    runtime.click("sidebar/footer/back");
+    settle(&mut runtime);
     environments_open_from_settings(&mut runtime, &mut commands);
     runtime.state.environments.pairing.token =
         TextEdit::new("http://100.64.0.7:3773/pair#token=one-time");
@@ -2606,6 +2609,9 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
         ),
         "Pull requests reads pullRequests.list as it opens"
     );
+    runtime.click("sidebar/footer/back");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, None, "Back returns to the chat");
     runtime.click("sidebar/issues");
     settle(&mut runtime);
     assert_eq!(runtime.state.panel, Some(Panel::Issues));
@@ -2613,6 +2619,8 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
         drain(&mut commands).as_slice(),
         [UiCommand::Utility(UtilityRequest::Issues { .. })]
     ));
+    runtime.click("sidebar/footer/back");
+    settle(&mut runtime);
     runtime.click("sidebar/usage");
     settle(&mut runtime);
     assert_eq!(runtime.state.overlay, Overlay::Usage);
@@ -2645,6 +2653,66 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
         "Settings → Navigation entries hides them"
     );
     assert!(runtime.presented("sidebar/pull-requests").is_some());
+}
+
+#[test]
+fn a_utility_page_trades_the_footer_entries_for_back_until_it_closes() {
+    let (mut runtime, mut commands) = shell_over(nightly_store(), (1440.0, 900.0));
+    settle(&mut runtime);
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    let entries = [
+        "sidebar/settings",
+        "sidebar/pull-requests",
+        "sidebar/issues",
+        "sidebar/usage",
+    ];
+    assert!(
+        runtime.presented("sidebar/footer/back").is_none(),
+        "the chat has no Back"
+    );
+    for panel in [
+        Panel::Issues,
+        Panel::PullRequests,
+        Panel::Git,
+        Panel::Mcp,
+        Panel::Keybindings,
+        Panel::Environments,
+    ] {
+        runtime.update(move |app, _| app.open_panel(panel));
+        settle(&mut runtime);
+        drain(&mut commands);
+        for key in entries {
+            assert!(runtime.presented(key).is_none(), "{panel:?} hides {key}");
+        }
+        let back = rect(&runtime, "sidebar/footer/back");
+        let refresh = rect(&runtime, "sidebar/refresh");
+        let footer = rect(&runtime, "sidebar/footer");
+        assert!(
+            back[0] < refresh[0] && back[2] > footer[2] / 2.0,
+            "{panel:?}: Back fills the footer, Refresh at its end"
+        );
+        assert_eq!(
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some("sidebar/footer/back"))
+                .and_then(|element| element.label)
+                .as_deref(),
+            Some("Back")
+        );
+        runtime.click("sidebar/footer/back");
+        settle(&mut runtime);
+        assert_eq!(runtime.state.panel, None, "{panel:?}: Back closes the page");
+        assert_eq!(
+            runtime.state.ui.selected_thread.as_deref(),
+            Some("t1"),
+            "{panel:?}: back to the open chat"
+        );
+        for key in entries {
+            assert!(runtime.presented(key).is_some(), "{key} is back");
+        }
+    }
 }
 
 #[test]

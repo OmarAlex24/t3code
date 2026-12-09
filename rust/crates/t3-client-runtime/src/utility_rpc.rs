@@ -10,9 +10,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use t3_contracts::DateTimeUtc;
-use t3_contracts::orchestration_v2::{
-    OrchestrationV2ShellThreadStatus, OrchestrationV2ThreadShell,
-};
 
 use crate::client::T3Client;
 use crate::error::ClientError;
@@ -199,10 +196,32 @@ pub enum UtilityRequest {
         /// Where the answer goes.
         ticket: Ticket<PullRequestList>,
     },
+    /// `pullRequests.detail` and `pullRequests.activity` for one pull request.
+    PullRequestDetail {
+        /// The pull request.
+        pull_request: PullRequestRef,
+        /// Ask the host again (`pullRequests.invalidate`) instead of a recently shared read.
+        refresh: bool,
+        /// Where the answer goes.
+        ticket: Ticket<PullRequestDetail>,
+    },
+    /// `pullRequests.comment` on one pull request.
+    PullRequestComment {
+        /// The pull request.
+        pull_request: PullRequestRef,
+        /// The comment's Markdown.
+        body: String,
+        /// Where the answer goes.
+        ticket: Ticket<()>,
+    },
     /// `issues.list` across every project.
     Issues {
         /// Which states to list.
         state: IssueStateFilter,
+        /// Which issues come first.
+        sort: IssueSort,
+        /// Projects left out of the listing.
+        hidden_projects: Vec<String>,
         /// Where the answer goes.
         ticket: Ticket<IssueList>,
     },
@@ -221,6 +240,15 @@ pub enum UtilityRequest {
         issue: IssueRef,
         /// The comment's Markdown.
         body: String,
+        /// Where the answer goes.
+        ticket: Ticket<()>,
+    },
+    /// `issues.setState`: moves one issue to one of its detail's `states`.
+    IssueSetState {
+        /// The issue.
+        issue: IssueRef,
+        /// The name of the state to move to.
+        state: String,
         /// Where the answer goes.
         ticket: Ticket<()>,
     },
@@ -246,9 +274,33 @@ impl UtilityRequest {
                     ticket.answer(list_pull_requests(client, state).await);
                 }
             }
-            Self::Issues { state, ticket } => {
+            Self::PullRequestDetail {
+                pull_request,
+                refresh,
+                ticket,
+            } => {
                 if ticket.is_current() {
-                    ticket.answer(list_issues(client, state).await);
+                    ticket.answer(load_pull_request_detail(client, &pull_request, refresh).await);
+                }
+            }
+            Self::PullRequestComment {
+                pull_request,
+                body,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(comment_on_pull_request(client, &pull_request, &body).await);
+                }
+            }
+            Self::Issues {
+                state,
+                sort,
+                hidden_projects,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    let payload = issues_payload(state, sort, &hidden_projects);
+                    ticket.answer(list_issues(client, payload).await);
                 }
             }
             Self::IssueDetail {
@@ -269,6 +321,15 @@ impl UtilityRequest {
                     ticket.answer(comment_on_issue(client, &issue, &body).await);
                 }
             }
+            Self::IssueSetState {
+                issue,
+                state,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(set_issue_state(client, &issue, &state).await);
+                }
+            }
             Self::Usage {
                 days,
                 now_ms,
@@ -287,9 +348,12 @@ impl UtilityRequest {
         let reason = reason.to_owned();
         match self {
             Self::PullRequests { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            Self::PullRequestDetail { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::Issues { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::IssueDetail { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
-            Self::IssueComment { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            Self::PullRequestComment { ticket, .. }
+            | Self::IssueComment { ticket, .. }
+            | Self::IssueSetState { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::Usage { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
         }
     }
@@ -527,6 +591,9 @@ pub struct PullRequestEntry {
     /// Lines removed, zero until counted.
     #[serde(default)]
     pub deletions: u64,
+    /// When it was opened, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub created_at: Option<i64>,
     /// When it last changed, in Unix milliseconds.
     #[serde(default, deserialize_with = "instant")]
     pub updated_at: Option<i64>,
@@ -550,6 +617,13 @@ fn lenient_labels<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Labe
 }
 
 fn lenient_actors<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Actor>, D::Error> {
+    let raw = Option::<Value>::deserialize(deserializer)?;
+    Ok(lenient(raw.as_ref()))
+}
+
+fn lenient_items<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    deserializer: D,
+) -> Result<Vec<T>, D::Error> {
     let raw = Option::<Value>::deserialize(deserializer)?;
     Ok(lenient(raw.as_ref()))
 }
@@ -696,6 +770,287 @@ pub async fn list_pull_requests(
     Fetched::from_result(answer.and_then(|value| decode_pull_requests(&value)))
 }
 
+/// Addresses one pull request (`PullRequestRef`): read through `project_id`'s credentials.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestRef {
+    /// The project whose credentials serve the read.
+    pub project_id: String,
+    /// The host it lives on; omitted from the wire when empty.
+    pub host: String,
+    /// `owner/repo`.
+    pub repository: String,
+    /// Its number.
+    pub number: u64,
+}
+
+impl PullRequestRef {
+    /// The pull request a listing row names.
+    #[must_use]
+    pub fn of(entry: &PullRequestEntry) -> Self {
+        Self {
+            project_id: entry.project_id.clone(),
+            host: entry.host.clone(),
+            repository: entry.repository.clone(),
+            number: entry.number,
+        }
+    }
+
+    /// The `PullRequestRef` fields of a payload, in the contract's order.
+    fn fields(&self) -> serde_json::Map<String, Value> {
+        let mut fields = serde_json::Map::new();
+        fields.insert("projectId".into(), json!(self.project_id));
+        if !self.host.trim().is_empty() {
+            fields.insert("host".into(), json!(self.host.trim()));
+        }
+        fields.insert("repository".into(), json!(self.repository));
+        fields.insert("number".into(), json!(self.number));
+        fields
+    }
+}
+
+/// What the viewer may do (`capabilities` and `viewerPermissions`): a permission the host
+/// reports nothing about is granted, so a refusal comes from the host rather than a missing control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Gate {
+    #[serde(default = "yes")]
+    comment: bool,
+    #[serde(default = "yes")]
+    set_state: bool,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self {
+            comment: true,
+            set_state: true,
+        }
+    }
+}
+
+/// One check on a pull request's head (`PullRequestCheck`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PullRequestCheck {
+    /// Its name.
+    pub name: String,
+    /// `success`, `failure`, `pending`, ... as the host reports it.
+    pub status: String,
+}
+
+/// One comment in a pull request's conversation (`PullRequestComment`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestComment {
+    /// Stable per host.
+    pub id: String,
+    /// `issue-comment`, `review-comment` or `review`.
+    #[serde(default)]
+    pub kind: String,
+    /// Who wrote it; `None` for a deleted account.
+    #[serde(default)]
+    pub author: Option<Actor>,
+    /// Its Markdown.
+    #[serde(default)]
+    pub body: String,
+    /// When it was written, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub created_at: Option<i64>,
+}
+
+/// `pullRequests.detail` (`PullRequestDetail`), as much of it as the detail pane shows, with the
+/// conversation `pullRequests.activity` answered beside it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDetail {
+    /// `github`, `gitlab`, `bitbucket`, `azure-devops`, ...
+    #[serde(default)]
+    pub provider: String,
+    /// The project it was read for.
+    #[serde(default)]
+    pub project_id: String,
+    /// `owner/repo`.
+    pub repository: String,
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its Markdown description.
+    #[serde(default)]
+    pub body: String,
+    /// Where it lives on the host.
+    #[serde(default)]
+    pub url: String,
+    /// Who opened it; `None` for a deleted account.
+    #[serde(default)]
+    pub author: Option<Actor>,
+    /// Where it stands.
+    pub state: PullRequestState,
+    /// Whether it is a draft.
+    #[serde(default)]
+    pub is_draft: bool,
+    /// Whether it merges cleanly.
+    #[serde(default)]
+    pub mergeability: Mergeability,
+    /// Lines added.
+    #[serde(default)]
+    pub additions: u64,
+    /// Lines removed.
+    #[serde(default)]
+    pub deletions: u64,
+    /// Files changed.
+    #[serde(default)]
+    pub changed_files: u64,
+    /// The branch it merges.
+    #[serde(default)]
+    pub head_branch: String,
+    /// The branch it merges into.
+    #[serde(default)]
+    pub base_branch: String,
+    /// When it was opened, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub created_at: Option<i64>,
+    /// When it last changed, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub updated_at: Option<i64>,
+    /// Who is asked to review it.
+    #[serde(default, deserialize_with = "lenient_actors")]
+    pub reviewers: Vec<Actor>,
+    /// Its labels.
+    #[serde(default, deserialize_with = "lenient_labels")]
+    pub labels: Vec<Label>,
+    /// The checks on its head.
+    #[serde(default, deserialize_with = "lenient_items")]
+    pub checks: Vec<PullRequestCheck>,
+    #[serde(default)]
+    capabilities: Gate,
+    #[serde(default)]
+    viewer_permissions: Gate,
+    /// Its conversation's top-level comments and reviews, newest first (`pullRequests.activity`).
+    #[serde(skip)]
+    pub comments: Vec<PullRequestComment>,
+    /// How many comments it has, including those not read.
+    #[serde(skip)]
+    pub comment_count: u64,
+    /// Whether the conversation could not be read, so `comments` is not it.
+    #[serde(skip)]
+    pub comments_unavailable: bool,
+}
+
+impl PullRequestDetail {
+    /// Whether a comment can be left from here: the host and the viewer allow it.
+    #[must_use]
+    pub fn can_comment(&self) -> bool {
+        self.capabilities.comment && self.viewer_permissions.comment
+    }
+
+    /// The checks summed up as the list's glyph sums them: failing over running over passing.
+    #[must_use]
+    pub fn checks_state(&self) -> Option<ChecksState> {
+        let any = |statuses: &[&str]| {
+            self.checks
+                .iter()
+                .any(|check| statuses.contains(&check.status.as_str()))
+        };
+        if self.checks.is_empty() {
+            None
+        } else if any(&["failure", "cancelled", "action-required"]) {
+            Some(ChecksState::Failing)
+        } else if any(&["pending"]) {
+            Some(ChecksState::Pending)
+        } else {
+            Some(ChecksState::Passing)
+        }
+    }
+
+    /// Lands `pullRequests.activity`'s answer: its comments newest first (the Summary's default
+    /// order), or none it could read.
+    #[must_use]
+    pub fn with_activity(mut self, activity: Option<&Value>) -> Self {
+        match activity.filter(|value| value.is_object()) {
+            Some(activity) => {
+                let mut comments: Vec<PullRequestComment> = lenient(activity.get("comments"));
+                comments.sort_by_key(|comment| std::cmp::Reverse(comment.created_at));
+                self.comment_count = activity
+                    .get("commentCount")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .max(u64::try_from(comments.len()).unwrap_or(u64::MAX));
+                self.comments = comments;
+                self.comments_unavailable = false;
+            }
+            None => self.comments_unavailable = true,
+        }
+        self
+    }
+}
+
+/// Decodes a `PullRequestDetail`.
+pub fn decode_pull_request_detail(value: &Value) -> Result<PullRequestDetail, ClientError> {
+    serde_json::from_value(object("pull request", value)?.clone())
+        .map_err(|error| ClientError::decode("pull request", error.to_string()))
+}
+
+/// The `pullRequests.detail` and `pullRequests.activity` payload (`PullRequestRef`).
+#[must_use]
+pub fn pull_request_ref_payload(pull_request: &PullRequestRef) -> Value {
+    Value::Object(pull_request.fields())
+}
+
+/// The `pullRequests.comment` payload.
+#[must_use]
+pub fn pull_request_comment_payload(pull_request: &PullRequestRef, body: &str) -> Value {
+    let mut fields = pull_request.fields();
+    fields.insert("body".into(), json!(body));
+    Value::Object(fields)
+}
+
+/// `pullRequests.detail` for one pull request, with its conversation from `pullRequests.activity`
+/// (a conversation that cannot be read leaves the detail standing); `refresh` asks the host again.
+pub async fn load_pull_request_detail(
+    client: &T3Client,
+    pull_request: &PullRequestRef,
+    refresh: bool,
+) -> Fetched<PullRequestDetail> {
+    let connection = client.connection();
+    let payload = pull_request_ref_payload(pull_request);
+    if refresh
+        && let Err(error) = connection
+            .call("pullRequests.invalidate", json!({ "reference": payload }))
+            .await
+    {
+        tracing::debug!(%error, "the pull request refresh failed; reading the shared copy");
+    }
+    let detail = match connection
+        .call("pullRequests.detail", payload.clone())
+        .await
+    {
+        Ok(value) => decode_pull_request_detail(&value),
+        Err(error) => Err(error),
+    };
+    let detail = match detail {
+        Ok(detail) => detail,
+        Err(error) => return Fetched::from_result(Err(error)),
+    };
+    let activity = connection.call("pullRequests.activity", payload).await.ok();
+    Fetched::Ready(detail.with_activity(activity.as_ref()))
+}
+
+/// `pullRequests.comment`: leaves `body` on the pull request.
+pub async fn comment_on_pull_request(
+    client: &T3Client,
+    pull_request: &PullRequestRef,
+    body: &str,
+) -> Fetched<()> {
+    let answer = client
+        .connection()
+        .call(
+            "pullRequests.comment",
+            pull_request_comment_payload(pull_request, body),
+        )
+        .await;
+    Fetched::from_result(answer.map(|_| ()))
+}
+
 /// Which issues the list asks for (`IssueListState`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum IssueStateFilter {
@@ -729,6 +1084,39 @@ impl IssueStateFilter {
             Self::Open => "Open",
             Self::Closed => "Closed",
             Self::All => "All",
+        }
+    }
+}
+
+/// Which issues a listing puts first (`IssueListSort`), newest first by the named date.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum IssueSort {
+    /// The most recently updated.
+    #[default]
+    Updated,
+    /// The most recently opened.
+    Created,
+}
+
+impl IssueSort {
+    /// Every order, in the web's order.
+    pub const ALL: [Self; 2] = [Self::Updated, Self::Created];
+
+    /// As the wire spells it.
+    #[must_use]
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Updated => "updated",
+            Self::Created => "created",
+        }
+    }
+
+    /// As the Sort menu labels it (`SORT_OPTIONS`).
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Updated => "Recently updated",
+            Self::Created => "Newest",
         }
     }
 }
@@ -799,6 +1187,9 @@ pub struct IssueEntry {
     pub author: Option<Actor>,
     /// Where it stands.
     pub state: IssueState,
+    /// When it was opened, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub created_at: Option<i64>,
     /// When it last changed, in Unix milliseconds.
     #[serde(default, deserialize_with = "instant")]
     pub updated_at: Option<i64>,
@@ -904,18 +1295,28 @@ pub fn decode_issues(value: &Value) -> Result<IssueList, ClientError> {
     })
 }
 
-/// The `issues.list` payload for `state`.
+/// The `issues.list` payload: `state`, the projects left out, and `sort` unless it is the default.
 #[must_use]
-pub fn issues_payload(state: IssueStateFilter) -> Value {
-    json!({ "state": state.wire(), "limit": LIST_LIMIT })
+pub fn issues_payload(
+    state: IssueStateFilter,
+    sort: IssueSort,
+    hidden_projects: &[String],
+) -> Value {
+    let mut payload = serde_json::Map::new();
+    payload.insert("state".into(), json!(state.wire()));
+    if !hidden_projects.is_empty() {
+        payload.insert("excludeProjectIds".into(), json!(hidden_projects));
+    }
+    payload.insert("limit".into(), json!(LIST_LIMIT));
+    if sort != IssueSort::Updated {
+        payload.insert("sort".into(), json!(sort.wire()));
+    }
+    Value::Object(payload)
 }
 
-/// `issues.list` across every project.
-pub async fn list_issues(client: &T3Client, state: IssueStateFilter) -> Fetched<IssueList> {
-    let answer = client
-        .connection()
-        .call("issues.list", issues_payload(state))
-        .await;
+/// `issues.list` across every project, asked with an [`issues_payload`].
+pub async fn list_issues(client: &T3Client, payload: Value) -> Fetched<IssueList> {
+    let answer = client.connection().call("issues.list", payload).await;
     Fetched::from_result(answer.and_then(|value| decode_issues(&value)))
 }
 
@@ -978,19 +1379,6 @@ pub struct IssueComment {
     pub created_at: Option<i64>,
 }
 
-/// What the viewer may do (`IssueCapabilities.comment`, `IssueViewerPermissions.comment`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-struct CommentGate {
-    #[serde(default = "yes")]
-    comment: bool,
-}
-
-impl Default for CommentGate {
-    fn default() -> Self {
-        Self { comment: true }
-    }
-}
-
 /// `issues.detail` (`IssueDetail`), as much of it as the detail pane shows.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1032,9 +1420,13 @@ pub struct IssueDetail {
     #[serde(default)]
     pub writable: bool,
     #[serde(default)]
-    capabilities: CommentGate,
+    capabilities: Gate,
     #[serde(default)]
-    viewer_permissions: CommentGate,
+    viewer_permissions: Gate,
+    /// Every state it can be in, in the tracker's order, its own included; empty when its state
+    /// cannot be changed from here.
+    #[serde(default, deserialize_with = "lenient_items")]
+    pub states: Vec<IssueState>,
     /// Its Markdown description.
     #[serde(default)]
     pub body: String,
@@ -1058,6 +1450,25 @@ impl IssueDetail {
     #[must_use]
     pub fn can_comment(&self) -> bool {
         self.writable && self.capabilities.comment && self.viewer_permissions.comment
+    }
+
+    /// The states it can move to from here (`issueWriteAccess`): every one of its `states` but
+    /// its own, on a writable issue the viewer may move; empty otherwise.
+    #[must_use]
+    pub fn other_states(&self) -> Vec<&IssueState> {
+        if !self.writable || !self.viewer_permissions.set_state {
+            return Vec::new();
+        }
+        self.states
+            .iter()
+            .filter(|state| state.name != self.state.name)
+            .collect()
+    }
+
+    /// Whether its state can be changed from here.
+    #[must_use]
+    pub fn can_set_state(&self) -> bool {
+        !self.other_states().is_empty()
     }
 }
 
@@ -1085,6 +1496,14 @@ pub fn issue_comment_payload(issue: &IssueRef, body: &str) -> Value {
     Value::Object(fields)
 }
 
+/// The `issues.setState` payload: the issue and the name of one of its `states`.
+#[must_use]
+pub fn issue_set_state_payload(issue: &IssueRef, state: &str) -> Value {
+    let mut fields = issue.fields();
+    fields.insert("state".into(), json!(state));
+    Value::Object(fields)
+}
+
 /// `issues.detail` for one issue.
 pub async fn load_issue_detail(
     client: &T3Client,
@@ -1103,6 +1522,15 @@ pub async fn comment_on_issue(client: &T3Client, issue: &IssueRef, body: &str) -
     let answer = client
         .connection()
         .call("issues.comment", issue_comment_payload(issue, body))
+        .await;
+    Fetched::from_result(answer.map(|_| ()))
+}
+
+/// `issues.setState`: moves the issue to `state`.
+pub async fn set_issue_state(client: &T3Client, issue: &IssueRef, state: &str) -> Fetched<()> {
+    let answer = client
+        .connection()
+        .call("issues.setState", issue_set_state_payload(issue, state))
         .await;
     Fetched::from_result(answer.map(|_| ()))
 }
@@ -1254,9 +1682,19 @@ struct RawBucket {
     cache_savings_usd: f64,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+struct RawFingerprint {
+    #[serde(default)]
+    provider: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawSource {
+    #[serde(default)]
+    fingerprint: RawFingerprint,
+    #[serde(default)]
+    status: String,
     #[serde(default)]
     distinct_sessions: u64,
     #[serde(default)]
@@ -1272,6 +1710,8 @@ pub struct ProviderUsage {
     pub tokens: u64,
     /// The API-priced estimate, in dollars.
     pub cost_usd: f64,
+    /// Its agent sessions, counted per transcript directory.
+    pub sessions: u64,
 }
 
 /// What `server.getUsageSummary` reports for the window, totalled.
@@ -1283,6 +1723,8 @@ pub struct UsageTotals {
     pub cached_input: u64,
     /// Input read fresh, cache writes included.
     pub uncached_input: u64,
+    /// Input written to the cache, of `uncached_input`.
+    pub cache_write: u64,
     /// Output, reasoning included.
     pub output: u64,
     /// The API-priced estimate, in dollars.
@@ -1320,6 +1762,7 @@ pub fn decode_usage_summary(value: &Value) -> Result<UsageTotals, ClientError> {
         totals.tokens += tokens;
         totals.cached_input += bucket.totals.cached_input;
         totals.uncached_input += input;
+        totals.cache_write += bucket.totals.cache_creation;
         totals.output += bucket.totals.output;
         totals.cost_usd += bucket.cost_usd;
         totals.cache_savings_usd += bucket.cache_savings_usd;
@@ -1329,9 +1772,16 @@ pub fn decode_usage_summary(value: &Value) -> Result<UsageTotals, ClientError> {
                 provider: bucket.provider.clone(),
                 tokens: 0,
                 cost_usd: 0.0,
+                sessions: 0,
             });
         share.tokens += tokens;
         share.cost_usd += bucket.cost_usd;
+    }
+    // Distinct sessions per directory: bucket sums overcount sessions spanning days and models.
+    for source in sources.iter().filter(|source| source.status != "missing") {
+        if let Some(share) = by_provider.get_mut(&source.fingerprint.provider) {
+            share.sessions += source.distinct_sessions;
+        }
     }
     totals.providers = by_provider.into_values().collect();
     totals.providers.sort_by(|left, right| {
@@ -1416,51 +1866,6 @@ pub async fn load_usage(
         limits: provider_limits(providers),
         totals: Fetched::from_result(summary.and_then(|value| decode_usage_summary(&value))),
     })
-}
-
-/// This workspace's activity, counted from the synced shell.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Activity {
-    /// Projects.
-    pub projects: usize,
-    /// Active threads.
-    pub threads: usize,
-    /// Threads running a turn now.
-    pub working: usize,
-    /// Threads that ran at least one turn.
-    pub with_turns: usize,
-    /// Archived threads.
-    pub archived: usize,
-    /// Timeline items across the active threads: messages, tool calls, plans.
-    pub items: u64,
-}
-
-fn working(thread: &OrchestrationV2ThreadShell) -> bool {
-    use OrchestrationV2ShellThreadStatus as Status;
-    matches!(
-        thread.status,
-        Status::Preparing | Status::Queued | Status::Starting | Status::Running
-    )
-}
-
-/// Counts the workspace's projects, threads and turns.
-#[must_use]
-pub fn activity(store: &ClientStore) -> Activity {
-    let threads = store.threads();
-    Activity {
-        projects: store.projects().len(),
-        threads: threads.len(),
-        working: threads.iter().filter(|thread| working(thread)).count(),
-        with_turns: threads
-            .iter()
-            .filter(|thread| thread.latest_run_id.is_some())
-            .count(),
-        archived: store.archived_count(),
-        items: threads
-            .iter()
-            .map(|thread| thread.visible_item_count.get())
-            .sum(),
-    }
 }
 
 /// The threads linked to each pull request and issue, the most recently updated one per link.
@@ -1968,6 +2373,7 @@ mod tests {
         assert_eq!(totals.tokens, 12_500 + 500 + 55_000);
         assert_eq!(totals.cached_input, 9000);
         assert_eq!(totals.uncached_input, 1500 + 100 + 50_000);
+        assert_eq!(totals.cache_write, 500);
         assert_eq!(totals.output, 7400);
         assert!((totals.cost_usd - 2.25).abs() < 1e-9);
         assert!((totals.cache_savings_usd - 0.5).abs() < 1e-9);
@@ -1982,6 +2388,10 @@ mod tests {
             .iter()
             .map(|share| (share.provider.as_str(), share.tokens))
             .collect();
+        assert_eq!(
+            totals.providers[0].sessions, 0,
+            "a source without a fingerprint counts for no provider"
+        );
         assert_eq!(
             shares,
             [("claude", 13_000), ("codex", 55_000)],
@@ -2012,8 +2422,17 @@ mod tests {
             json!({ "state": "merged", "limit": 50 })
         );
         assert_eq!(
-            issues_payload(IssueStateFilter::All),
+            issues_payload(IssueStateFilter::All, IssueSort::Updated, &[]),
             json!({ "state": "all", "limit": 50 })
+        );
+        assert_eq!(
+            issues_payload(
+                IssueStateFilter::Open,
+                IssueSort::Created,
+                &["p2".to_owned()]
+            ),
+            json!({ "state": "open", "excludeProjectIds": ["p2"], "limit": 50, "sort": "created" }),
+            "a hidden project and the Newest order ride the wire"
         );
     }
 
@@ -2043,6 +2462,8 @@ mod tests {
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
         let offline = UtilityRequest::Issues {
             state: IssueStateFilter::Open,
+            sort: IssueSort::Updated,
+            hidden_projects: Vec::new(),
             ticket: Feed::<IssueList>::default().ask(None),
         };
         offline.refuse("Not connected.");
@@ -2133,6 +2554,8 @@ mod tests {
         let issues = Feed::<IssueList>::default();
         UtilityRequest::Issues {
             state: IssueStateFilter::Closed,
+            sort: IssueSort::Updated,
+            hidden_projects: Vec::new(),
             ticket: issues.ask(None),
         }
         .run(&client)
@@ -2258,8 +2681,227 @@ mod tests {
         );
     }
 
+    /// `pullRequests.detail` as a TS Nightly server answers it, with fields this client skips.
+    fn nightly_pull_request_detail() -> Value {
+        json!({
+            "provider": "github",
+            "capabilities": { "comment": true, "reviewers": { "request": true } },
+            "viewerPermissions": { "comment": true, "merge": false },
+            "projectId": "p1", "projectTitle": "t3code", "workspaceRoot": "/w/t3code",
+            "repository": "pingdotgg/t3code", "number": 49701,
+            "title": "feat(rust): native pull requests view",
+            "body": "## Summary\n\n- a split view",
+            "url": "https://github.com/pingdotgg/t3code/pull/49701",
+            "author": { "login": "t3dotgg", "name": "Theo", "avatarUrl": null },
+            "state": "open", "isDraft": false, "mergeability": "conflicting",
+            "additions": 1204, "deletions": 87, "changedFiles": 14,
+            "headBranch": "feat/rust-prs", "baseBranch": "main",
+            "createdAt": "2026-12-06T10:00:00.000Z", "updatedAt": "2026-12-08T09:15:00.000Z",
+            "mergedAt": null, "closedAt": null,
+            "reviewers": [{ "login": "juliusmarminge", "name": null, "avatarUrl": null }, 3],
+            "labels": [{ "name": "rust", "color": "dea584" }],
+            "checks": [
+                { "name": "check", "status": "success", "description": null, "url": null },
+                { "name": "test", "status": "pending", "description": null, "url": null }
+            ],
+            "mergeCapabilities": { "methods": ["squash"] },
+            "visibility": "public"
+        })
+    }
+
     #[test]
-    fn activity_and_links_come_from_the_synced_shell() {
+    fn a_nightly_pull_request_detail_decodes_and_takes_its_activity() {
+        let detail = decode_pull_request_detail(&nightly_pull_request_detail()).expect("decodes");
+        assert_eq!(
+            (detail.number, detail.changed_files, detail.additions),
+            (49701, 14, 1204)
+        );
+        assert_eq!(
+            (detail.head_branch.as_str(), detail.base_branch.as_str()),
+            ("feat/rust-prs", "main")
+        );
+        assert_eq!(detail.mergeability, Mergeability::Conflicting);
+        assert_eq!(
+            detail.reviewers.len(),
+            1,
+            "an unreadable reviewer is skipped"
+        );
+        assert_eq!(detail.checks_state(), Some(ChecksState::Pending));
+        assert!(detail.can_comment());
+        assert_eq!(
+            detail.created_at,
+            DateTimeUtc::parse("2026-12-06T10:00:00.000Z")
+                .ok()
+                .map(DateTimeUtc::epoch_millis)
+        );
+        let activity = json!({
+            "comments": [
+                { "id": "c2", "kind": "review", "author": null, "body": "Looks good.",
+                  "createdAt": "2026-12-08T09:00:00.000Z", "url": null, "path": null,
+                  "reviewState": "APPROVED" },
+                { "id": "c1", "kind": "issue-comment",
+                  "author": { "login": "octocat", "name": null, "avatarUrl": null },
+                  "body": "Nice.", "createdAt": "2026-12-07T09:00:00.000Z", "url": null,
+                  "path": null, "reviewState": null },
+                { "kind": "broken" }
+            ],
+            "commentCount": 5, "commentsTruncated": true, "reviewThreads": []
+        });
+        let read = detail.clone().with_activity(Some(&activity));
+        let ids: Vec<&str> = read
+            .comments
+            .iter()
+            .map(|comment| comment.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            ["c2", "c1"],
+            "newest first, the unreadable one skipped"
+        );
+        assert_eq!(read.comment_count, 5);
+        assert!(!read.comments_unavailable);
+        let unread = detail.with_activity(None);
+        assert!(unread.comments_unavailable && unread.comments.is_empty());
+        let refused = decode_pull_request_detail(&json!({ "commentCount": 1 }));
+        assert!(refused.is_err(), "a detail without its number and title");
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_detail_comment_and_an_issue_state_ride_the_wire() {
+        let (client, server) = fake_server(vec![
+            ExitEncoded::Success { value: Value::Null },
+            ExitEncoded::Success {
+                value: nightly_pull_request_detail(),
+            },
+            ExitEncoded::Failure {
+                cause: vec![CauseEncoded::Fail {
+                    error: json!({ "_tag": "PullRequestHostError", "message": "rate limited" }),
+                }],
+            },
+            ExitEncoded::Success { value: Value::Null },
+            ExitEncoded::Success { value: Value::Null },
+        ])
+        .await;
+        let pull_request = PullRequestRef {
+            project_id: "p1".into(),
+            host: "github.com".into(),
+            repository: "pingdotgg/t3code".into(),
+            number: 49701,
+        };
+        let details = Feed::<PullRequestDetail>::default();
+        UtilityRequest::PullRequestDetail {
+            pull_request: pull_request.clone(),
+            refresh: true,
+            ticket: details.ask(None),
+        }
+        .run(&client)
+        .await;
+        let Some(Fetched::Ready(detail)) = details.take() else {
+            panic!("the detail answered");
+        };
+        assert_eq!(detail.title, "feat(rust): native pull requests view");
+        assert!(
+            detail.comments_unavailable,
+            "a conversation that failed leaves the detail standing"
+        );
+        let comments = Feed::<()>::default();
+        UtilityRequest::PullRequestComment {
+            pull_request,
+            body: "Shipping it.".into(),
+            ticket: comments.ask(None),
+        }
+        .run(&client)
+        .await;
+        assert_eq!(comments.take(), Some(Fetched::Ready(())));
+        let moved = Feed::<()>::default();
+        UtilityRequest::IssueSetState {
+            issue: IssueRef {
+                project_id: "p1".into(),
+                tracker: "linear".into(),
+                host: String::new(),
+                scope: "ENG".into(),
+                key: "ENG-88".into(),
+            },
+            state: "In Review".into(),
+            ticket: moved.ask(None),
+        }
+        .run(&client)
+        .await;
+        assert_eq!(moved.take(), Some(Fetched::Ready(())));
+        let asked = server.await.expect("the fake server answered");
+        let reference = json!({ "projectId": "p1", "host": "github.com",
+                                "repository": "pingdotgg/t3code", "number": 49701 });
+        let mut comment = reference.clone();
+        comment["body"] = json!("Shipping it.");
+        assert_eq!(
+            asked,
+            [
+                (
+                    "pullRequests.invalidate".to_owned(),
+                    json!({ "reference": reference })
+                ),
+                ("pullRequests.detail".to_owned(), reference.clone()),
+                ("pullRequests.activity".to_owned(), reference),
+                ("pullRequests.comment".to_owned(), comment),
+                (
+                    "issues.setState".to_owned(),
+                    json!({ "projectId": "p1", "tracker": "linear", "scope": "ENG",
+                            "key": "ENG-88", "state": "In Review" })
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_issue_detail_offers_its_states_only_where_they_can_be_set() {
+        let detail = |extra: Value| {
+            let mut value = json!({
+                "displayKey": "ENG-88", "title": "Ship it", "projectId": "p1",
+                "state": { "category": "open", "name": "Todo" }, "writable": true,
+                "states": [
+                    { "category": "open", "name": "Todo" },
+                    { "category": "open", "name": "In Review" },
+                    { "category": "closed", "name": "Done", "closeReason": "completed" },
+                    { "name": "no category" }
+                ]
+            });
+            for (key, field) in extra.as_object().into_iter().flatten() {
+                value[key] = field.clone();
+            }
+            decode_issue_detail(&value).expect("decodes")
+        };
+        let open = detail(json!({}));
+        let names: Vec<&str> = open
+            .states
+            .iter()
+            .map(|state| state.name.as_str())
+            .collect();
+        assert_eq!(names, ["Todo", "In Review", "Done"]);
+        let others: Vec<&str> = open
+            .other_states()
+            .into_iter()
+            .map(|state| state.name.as_str())
+            .collect();
+        assert_eq!(
+            others,
+            ["In Review", "Done"],
+            "its own state is not offered"
+        );
+        assert!(open.can_set_state(), "unreported permissions are granted");
+        assert!(!detail(json!({ "writable": false })).can_set_state());
+        assert!(!detail(json!({ "states": [] })).can_set_state());
+        assert!(
+            !detail(json!({ "states": [{ "category": "open", "name": "Todo" }] })).can_set_state(),
+            "nowhere else to move"
+        );
+        assert!(
+            !detail(json!({ "viewerPermissions": { "setState": false, "comment": true } }))
+                .can_set_state()
+        );
+    }
+
+    #[test]
+    fn links_come_from_the_synced_shell() {
         let link = json!([{ "host": "github.com", "repository": "PingDotGG/T3Code",
                             "number": 48852, "url": "https://github.com/pingdotgg/t3code/pull/48852",
                             "source": "manual", "linkedAt": "2026-12-07T10:00:00.000Z",
@@ -2292,12 +2934,6 @@ mod tests {
             &[project_json("p1", "t3code", "/w/t3code")],
             &threads,
         ))));
-        let counts = activity(&store);
-        assert_eq!(counts.projects, 1);
-        assert_eq!(counts.threads, 2);
-        assert_eq!(counts.working, 1);
-        assert_eq!(counts.with_turns, 1);
-        assert_eq!(counts.items, 15);
         let links = thread_links(&store);
         let pull_request = decode_pull_requests(&nightly_pull_requests())
             .expect("decodes")

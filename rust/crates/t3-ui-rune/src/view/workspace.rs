@@ -36,7 +36,7 @@ pub fn utility_wake(app: &App) -> Option<Wake> {
 
 /// Takes the utility views' answers that landed; whether any did.
 pub fn take_utility_answers(app: &mut App) -> bool {
-    let pull_requests = app.pull_requests.take_answer();
+    let pull_requests = pull_requests_panel::take_answers(app);
     let issues = issues_panel::take_answers(app);
     let usage = app.usage.take_answer();
     pull_requests || issues || usage
@@ -411,13 +411,18 @@ fn panel_view(app: &App, panel: Panel, palette: &Palette, width: f32) -> El {
             },
         ),
         Panel::PullRequests | Panel::Issues => {
-            let (links, projects) = app
-                .store
-                .read(|state| (utility_rpc::thread_links(state), state.projects().len()));
+            let (links, projects) = app.store.read(|state| {
+                let projects: Vec<(String, String)> = state
+                    .projects()
+                    .iter()
+                    .map(|project| (project.id.to_string(), project.title.to_string()))
+                    .collect();
+                (utility_rpc::thread_links(state), projects)
+            });
             let cx = pull_requests_panel::Context {
                 now_ms: app.now_ms,
                 links: &links,
-                projects,
+                projects: &projects,
             };
             if panel == Panel::Issues {
                 issues_panel::render(
@@ -1276,13 +1281,15 @@ mod utility_view_tests {
     use t3_client_runtime::StoreHandle;
     use t3_client_runtime::store::ConnectionStatus;
     use t3_client_runtime::utility_rpc::{
-        Fetched, IssueDetail, IssueList, PullRequestList, PullRequestStateFilter, UsageReport,
-        UtilityRequest, decode_issue_detail, decode_issues, decode_pull_requests,
-        decode_usage_summary, provider_limits,
+        Fetched, IssueDetail, IssueList, IssueSort, IssueStateFilter, PullRequestDetail,
+        PullRequestList, PullRequestStateFilter, UsageReport, UtilityRequest, decode_issue_detail,
+        decode_issues, decode_pull_request_detail, decode_pull_requests, decode_usage_summary,
+        provider_limits,
     };
     use t3_client_runtime::wire::ShellStreamItem;
     use tokio::sync::mpsc::UnboundedReceiver;
 
+    use super::issues_panel::{FilterSection, IssueMenu};
     use crate::app::{App, Link, Overlay, Panel, UiCommand};
 
     /// A utility view as the sidebar opens it: Pull requests and Issues in the workspace's
@@ -1548,6 +1555,44 @@ mod utility_view_tests {
         decode_issue_detail(&detail).expect("an issue detail")
     }
 
+    fn pull_request_detail() -> PullRequestDetail {
+        let detail = decode_pull_request_detail(&json!({
+            "provider": "github",
+            "capabilities": { "comment": true },
+            "viewerPermissions": { "comment": true },
+            "projectId": "p1", "projectTitle": "t3code", "workspaceRoot": "/w/t3code",
+            "repository": "pingdotgg/t3code", "number": 49701,
+            "title": "feat(rust): a native pull requests view that matches the web list one to one, row for row",
+            "body": "## Summary\n\nClicking a row opens the pull request **beside the list**:\n\n\
+                     - the branch and diff stat\n- the description and comments\n\n\
+                     ```bash\ncargo test -p t3-ui-rune\n```",
+            "url": "https://github.com/pingdotgg/t3code/pull/49701",
+            "author": { "login": "juliusmarminge", "name": "Julius", "avatarUrl": null },
+            "state": "open", "isDraft": true, "mergeability": "mergeable",
+            "additions": 1204, "deletions": 87, "changedFiles": 14,
+            "headBranch": "feat/rust-prs", "baseBranch": "main",
+            "createdAt": "2026-12-06T10:00:00.000Z", "updatedAt": "2026-12-08T09:45:00.000Z",
+            "mergedAt": null, "closedAt": null,
+            "reviewers": [{ "login": "t3dotgg", "name": "Theo", "avatarUrl": null }],
+            "labels": [{ "name": "rust", "color": "dea584" }, { "name": "parity", "color": "5319e7" }],
+            "checks": [{ "name": "check", "status": "pending", "description": null, "url": null }],
+            "mergeCapabilities": {}
+        }))
+        .expect("a pull request detail");
+        detail.with_activity(Some(&json!({
+            "comments": [
+                { "id": "pc1", "kind": "issue-comment", "author": { "login": "t3dotgg" },
+                  "body": "The split view reads great.", "createdAt": "2026-12-07T12:00:00.000Z",
+                  "url": null, "path": null, "reviewState": null },
+                { "id": "pc2", "kind": "review", "author": { "login": "octocat" },
+                  "body": "Approving once `cargo test` is green.",
+                  "createdAt": "2026-12-08T08:00:00.000Z", "url": null, "path": null,
+                  "reviewState": "APPROVED" }
+            ],
+            "commentCount": 2, "commentsTruncated": false, "reviewThreads": []
+        })))
+    }
+
     fn usage() -> UsageReport {
         let providers = json!([
             { "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
@@ -1580,7 +1625,10 @@ mod utility_view_tests {
                   "costUsd": 6.4, "cacheSavingsUsd": 0.8, "costSource": "providerReported",
                   "records": 4, "unpricedRecords": 0, "sessions": 1 }
             ],
-            "sources": [{ "distinctSessions": 9 }]
+            "sources": [
+                { "fingerprint": { "provider": "claude" }, "status": "ok", "distinctSessions": 7 },
+                { "fingerprint": { "provider": "codex" }, "status": "ok", "distinctSessions": 2 }
+            ]
         }))
         .expect("usage");
         UsageReport {
@@ -1604,7 +1652,14 @@ mod utility_view_tests {
                 UtilityRequest::IssueDetail { ticket, .. } => {
                     ticket.answer(Fetched::Ready(issue_detail()));
                 }
-                UtilityRequest::IssueComment { ticket, .. } => ticket.answer(Fetched::Ready(())),
+                UtilityRequest::PullRequestDetail { ticket, .. } => {
+                    ticket.answer(Fetched::Ready(pull_request_detail()));
+                }
+                UtilityRequest::IssueComment { ticket, .. }
+                | UtilityRequest::PullRequestComment { ticket, .. }
+                | UtilityRequest::IssueSetState { ticket, .. } => {
+                    ticket.answer(Fetched::Ready(()));
+                }
                 UtilityRequest::Usage { ticket, .. } => ticket.answer(Fetched::Ready(usage())),
             }
             answered.push(request);
@@ -1714,7 +1769,7 @@ mod utility_view_tests {
     }
 
     #[test]
-    fn pull_request_rows_group_open_on_the_host_and_jump_to_their_thread() {
+    fn pull_request_rows_group_and_jump_to_their_thread() {
         let (mut runtime, mut received) = open(View::PullRequests, (1440.0, 900.0), true);
         answer(&mut received);
         settle(&mut runtime);
@@ -1742,12 +1797,6 @@ mod utility_view_tests {
         ] {
             assert_eq!(hover(&mut runtime, key), Cursor::Pointer, "{key}");
         }
-        runtime.click("prs/row/pingdotgg/t3code/49701/open");
-        runtime.frame(0.016);
-        assert_eq!(
-            runtime.take_url_requests(),
-            ["https://github.com/pingdotgg/t3code/pull/49701"]
-        );
         runtime.click("prs/state/merged");
         settle(&mut runtime);
         let asked = answer(&mut received);
@@ -1788,7 +1837,8 @@ mod utility_view_tests {
         );
         for key in [
             "issues/row/github/pingdotgg/t3code/4133/start",
-            "issues/state/closed",
+            "issues/sort",
+            "issues/filters",
         ] {
             assert_eq!(hover(&mut runtime, key), Cursor::Pointer, "{key}");
         }
@@ -1889,8 +1939,19 @@ mod utility_view_tests {
         assert!(runtime.presented(ROW).is_some(), "the full list is back");
     }
 
+    fn usage_reads(received: &mut UnboundedReceiver<UiCommand>) -> Vec<(u16, bool)> {
+        std::iter::from_fn(|| received.try_recv().ok())
+            .filter_map(|command| match command {
+                UiCommand::Utility(UtilityRequest::Usage { days, refresh, .. }) => {
+                    Some((days, refresh))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
-    fn usage_reads_its_period_refreshes_and_closes_on_escape() {
+    fn usage_switches_metric_and_period_by_tab_and_shortcut_and_closes_on_escape() {
         let (mut runtime, mut received) = open(View::Usage, (1440.0, 900.0), true);
         answer(&mut received);
         settle(&mut runtime);
@@ -1900,33 +1961,79 @@ mod utility_view_tests {
             "Settings' AppRouteModal: min(1280, w - 80) x min(960, h - 80), centred"
         );
         for key in [
+            "usage/metric/limits",
             "usage/limits/claudeAgent/window/1/bar",
+            "usage/limits/claudeAgent/window/0/left",
             "usage/limits/cursor/note",
-            "usage/activity/threads/value",
-            "usage/totals/cost/value",
-            "usage/providers/0",
         ] {
             assert!(runtime.presented(key).is_some(), "{key}");
         }
-        for key in ["usage/period/30", "usage/refresh"] {
+        assert!(
+            runtime.presented("usage/period").is_none(),
+            "limits are always current, so they have no period"
+        );
+        let press = |runtime: &mut Runtime<App>, key: Key, mods: Mods| {
+            runtime.key(KeyEvent { key, mods });
+            settle(runtime);
+        };
+        press(&mut runtime, Key::Text("c".into()), Mods::default());
+        assert_eq!(
+            read(&mut runtime, |app| app.usage.metric),
+            super::super::usage_modal::UsageMetric::Cost
+        );
+        for key in [
+            "usage/headline/value",
+            "usage/providers/0/value",
+            "usage/totals/savings/value",
+            "usage/period/30",
+        ] {
+            assert!(runtime.presented(key).is_some(), "{key}");
+        }
+        assert!(
+            usage_reads(&mut received).is_empty(),
+            "a metric reads nothing"
+        );
+        let chord = Mods {
+            cmd: true,
+            shift: true,
+            ..Mods::default()
+        };
+        press(&mut runtime, Key::Command('2'), chord);
+        assert_eq!(read(&mut runtime, |app| app.usage.days), 7);
+        let asked = answer(&mut received);
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [UtilityRequest::Usage {
+                    days: 7,
+                    refresh: false,
+                    ..
+                }]
+            ),
+            "⌘⇧2 reads 7 days: {asked:?}"
+        );
+        settle(&mut runtime);
+        press(&mut runtime, Key::Text("t".into()), Mods::default());
+        assert!(runtime.presented("usage/token-types").is_some());
+        for key in ["usage/period/30", "usage/refresh", "usage/metric/cost"] {
             assert_eq!(hover(&mut runtime, key), Cursor::Pointer, "{key}");
         }
         runtime.click("usage/period/30");
         settle(&mut runtime);
         runtime.click("usage/refresh");
         settle(&mut runtime);
-        let asked: Vec<(u16, bool)> = std::iter::from_fn(|| received.try_recv().ok())
-            .filter_map(|command| match command {
-                UiCommand::Utility(UtilityRequest::Usage { days, refresh, .. }) => {
-                    Some((days, refresh))
-                }
-                _ => None,
-            })
-            .collect();
         assert_eq!(
-            asked,
+            usage_reads(&mut received),
             [(30, false)],
             "a refresh waits for the period's read"
+        );
+        press(&mut runtime, Key::Text("l".into()), Mods::default());
+        assert!(runtime.presented("usage/limits/claudeAgent").is_some());
+        press(&mut runtime, Key::Command('1'), chord);
+        assert_eq!(
+            read(&mut runtime, |app| app.usage.days),
+            30,
+            "no period while limits show"
         );
         runtime.key(KeyEvent {
             key: Key::Escape,
@@ -1934,6 +2041,316 @@ mod utility_view_tests {
         });
         settle(&mut runtime);
         assert_eq!(read(&mut runtime, |app| app.overlay), Overlay::None);
+        press(&mut runtime, Key::Text("c".into()), Mods::default());
+        assert_eq!(
+            read(&mut runtime, |app| app.usage.metric),
+            super::super::usage_modal::UsageMetric::Limits,
+            "closed, the keys type again"
+        );
+    }
+
+    const PR_ROW: &str = "prs/row/pingdotgg/t3code/49701";
+
+    #[test]
+    fn a_pull_request_row_opens_its_detail_beside_the_list_never_on_the_host() {
+        const ROW: &str = PR_ROW;
+        for size in [(1440.0, 900.0), (900.0, 640.0)] {
+            for dark in [false, true] {
+                let (mut runtime, mut received) = open(View::PullRequests, size, dark);
+                answer(&mut received);
+                settle(&mut runtime);
+                runtime.click(&format!("{ROW}/open"));
+                settle(&mut runtime);
+                assert!(
+                    runtime.take_url_requests().is_empty(),
+                    "a row opens the pull request here, never on its host"
+                );
+                let asked = answer(&mut received);
+                assert!(
+                    matches!(
+                        asked.as_slice(),
+                        [UtilityRequest::PullRequestDetail { pull_request, refresh: false, .. }]
+                            if pull_request.number == 49701 && pull_request.project_id == "p1"
+                    ),
+                    "{asked:?}"
+                );
+                settle(&mut runtime);
+                for key in [
+                    "prs/list",
+                    "prs/list/count",
+                    "prs/close-detail",
+                    "prs/sort",
+                    "prs/detail/strip",
+                    "prs/detail/link",
+                    "prs/detail/state",
+                    "prs/detail/start",
+                    "prs/detail/branches",
+                    "prs/detail/files",
+                    "prs/detail/reviewers",
+                    "prs/detail/labels",
+                    "prs/detail/description",
+                    "prs/detail/comment/pc2",
+                    "prs/detail/composer/card",
+                ] {
+                    assert!(runtime.presented(key).is_some(), "{key} {size:?}");
+                }
+                let found = problems(&runtime, size);
+                assert!(found.is_empty(), "{size:?} dark={dark}: {found:#?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_open_pull_request_takes_a_comment_folds_and_sorts_its_list() {
+        const ROW: &str = PR_ROW;
+        let (mut runtime, mut received) = open(View::PullRequests, (1440.0, 900.0), false);
+        answer(&mut received);
+        settle(&mut runtime);
+        runtime.click(&format!("{ROW}/open"));
+        settle(&mut runtime);
+        answer(&mut received);
+        settle(&mut runtime);
+        assert_eq!(
+            label_of(&runtime, "prs/detail/state").as_deref(),
+            Some("State: Draft")
+        );
+        runtime.click("prs/detail/link");
+        runtime.frame(0.016);
+        assert_eq!(
+            runtime.take_url_requests(),
+            ["https://github.com/pingdotgg/t3code/pull/49701"],
+            "only the pull request's own link leaves for the host"
+        );
+        runtime.update(|app, _| app.pull_requests.comment = rune::TextEdit::new("  Ship it.  "));
+        settle(&mut runtime);
+        runtime.click("prs/detail/composer/send");
+        settle(&mut runtime);
+        let sent: Vec<UtilityRequest> = std::iter::from_fn(|| received.try_recv().ok())
+            .filter_map(|command| match command {
+                UiCommand::Utility(request) => Some(request),
+                _ => None,
+            })
+            .collect();
+        let [UtilityRequest::PullRequestComment { body, ticket, .. }] = sent.as_slice() else {
+            panic!("one comment posts: {sent:?}");
+        };
+        assert_eq!(body, "Ship it.");
+        ticket.answer(Fetched::Ready(()));
+        settle(&mut runtime);
+        let reread = answer(&mut received);
+        assert!(
+            matches!(
+                reread.as_slice(),
+                [UtilityRequest::PullRequestDetail { refresh: true, .. }]
+            ),
+            "the pull request is read again so the comment shows: {reread:?}"
+        );
+        assert!(read(&mut runtime, |app| app
+            .pull_requests
+            .comment
+            .text
+            .is_empty()));
+        runtime.click("prs/detail/comments/toggle");
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("prs/detail/comment/pc2").is_none(),
+            "folded"
+        );
+        runtime.click("prs/sort");
+        settle(&mut runtime);
+        runtime.click("prs/sort/largest");
+        settle(&mut runtime);
+        assert_eq!(
+            read(&mut runtime, |app| app.pull_requests.sort),
+            super::pull_requests_panel::PullRequestSort::Largest
+        );
+        assert!(
+            runtime.presented("prs/sort/menu").is_some(),
+            "a radio item keeps its menu open"
+        );
+        runtime.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        settle(&mut runtime);
+        assert!(runtime.presented("prs/sort/menu").is_none());
+        runtime.click("prs/close-detail");
+        settle(&mut runtime);
+        assert!(runtime.presented("prs/detail").is_none());
+        assert!(runtime.presented(ROW).is_some(), "the full list is back");
+    }
+
+    fn label_of(runtime: &Runtime<App>, key: &str) -> Option<String> {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .and_then(|element| element.label)
+    }
+
+    #[test]
+    fn issues_sort_newest_and_filter_by_state_and_project() {
+        let (mut runtime, mut received) = open(View::Issues, (1440.0, 900.0), true);
+        answer(&mut received);
+        settle(&mut runtime);
+        let keys = |runtime: &mut Runtime<App>| {
+            read(runtime, |app| {
+                app.issues
+                    .visible()
+                    .iter()
+                    .map(|entry| entry.display_key.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(keys(&mut runtime), ["#4133", "#4120", "#3999", "ENG-88"]);
+        runtime.click("issues/sort");
+        settle(&mut runtime);
+        runtime.click("issues/sort/created");
+        settle(&mut runtime);
+        let asked = answer(&mut received);
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [UtilityRequest::Issues {
+                    sort: IssueSort::Created,
+                    ..
+                }]
+            ),
+            "Newest is read from the trackers: {asked:?}"
+        );
+        settle(&mut runtime);
+        runtime.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        settle(&mut runtime);
+        runtime.click("issues/filters");
+        settle(&mut runtime);
+        assert!(runtime.presented("issues/filters/count").is_none());
+        runtime.click("issues/filters/projects");
+        settle(&mut runtime);
+        runtime.click("issues/filters/projects/p1");
+        settle(&mut runtime);
+        let asked = answer(&mut received);
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [UtilityRequest::Issues { hidden_projects, .. }] if hidden_projects == &["p1"]
+            ),
+            "{asked:?}"
+        );
+        settle(&mut runtime);
+        assert!(
+            keys(&mut runtime).is_empty(),
+            "every listed issue is p1's, so hiding it narrows the list to none"
+        );
+        assert!(
+            runtime.presented("issues/filters/count").is_some(),
+            "one filter on"
+        );
+        runtime.click("issues/filters/projects/all");
+        settle(&mut runtime);
+        answer(&mut received);
+        runtime.click("issues/filters/state");
+        settle(&mut runtime);
+        runtime.click("issues/filters/state/closed");
+        settle(&mut runtime);
+        let asked = answer(&mut received);
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [UtilityRequest::Issues {
+                    state: IssueStateFilter::Closed,
+                    ..
+                }]
+            ),
+            "{asked:?}"
+        );
+        settle(&mut runtime);
+        runtime.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("issues/filters/menu").is_none(),
+            "Escape closes the menu"
+        );
+        assert_eq!(
+            read(&mut runtime, |app| app.panel),
+            Some(Panel::Issues),
+            "and leaves the page open"
+        );
+    }
+
+    #[test]
+    fn the_open_issues_state_pill_moves_it_through_the_state_menu() {
+        let (mut runtime, mut received) = open(View::Issues, (1440.0, 900.0), true);
+        answer(&mut received);
+        settle(&mut runtime);
+        runtime.click("issues/row/github/pingdotgg/t3code/4133/open");
+        settle(&mut runtime);
+        while let Ok(command) = received.try_recv() {
+            if let UiCommand::Utility(UtilityRequest::IssueDetail { ticket, .. }) = command {
+                let mut detail = issue_detail();
+                detail.states = serde_json::from_value(json!([
+                    { "category": "open", "name": "Open" },
+                    { "category": "closed", "name": "Closed", "closeReason": "completed" },
+                    { "category": "closed", "name": "Closed as not planned",
+                      "closeReason": "not_planned" }
+                ]))
+                .expect("states");
+                ticket.answer(Fetched::Ready(detail));
+            }
+        }
+        settle(&mut runtime);
+        assert_eq!(
+            label_of(&runtime, "issues/detail/state").as_deref(),
+            Some("Issue state, Open"),
+            "the pill opens the state menu"
+        );
+        runtime.click("issues/detail/state");
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("issues/detail/state/Open").is_none(),
+            "its own state is not offered"
+        );
+        runtime.click("issues/detail/state/Closed as not planned");
+        settle(&mut runtime);
+        let sent: Vec<UtilityRequest> = std::iter::from_fn(|| received.try_recv().ok())
+            .filter_map(|command| match command {
+                UiCommand::Utility(request) => Some(request),
+                _ => None,
+            })
+            .collect();
+        let [
+            UtilityRequest::IssueSetState {
+                issue,
+                state,
+                ticket,
+            },
+        ] = sent.as_slice()
+        else {
+            panic!("one state change: {sent:?}");
+        };
+        assert_eq!(
+            (issue.key.as_str(), state.as_str()),
+            ("4133", "Closed as not planned")
+        );
+        assert!(runtime.presented("issues/detail/state/menu").is_none());
+        ticket.answer(Fetched::Ready(()));
+        settle(&mut runtime);
+        let reread = answer(&mut received);
+        assert!(
+            matches!(
+                reread.as_slice(),
+                [
+                    UtilityRequest::Issues { .. },
+                    UtilityRequest::IssueDetail { refresh: true, .. }
+                ]
+            ),
+            "the list and the issue are read again: {reread:?}"
+        );
     }
 
     #[test]
@@ -1972,9 +2389,14 @@ mod utility_view_tests {
         std::fs::create_dir_all(&dir).expect("the output directory");
         for (view, name) in [
             (View::PullRequests, "pull-requests"),
+            (View::PullRequests, "pr-detail"),
+            (View::PullRequests, "pr-sort"),
             (View::Issues, "issues"),
+            (View::Issues, "issue-filters"),
             (View::Issues, "issue-detail"),
+            (View::Issues, "issue-state-menu"),
             (View::Usage, "usage"),
+            (View::Usage, "usage-cost"),
         ] {
             for (width, height) in [(1440, 900), (900, 640)] {
                 for theme in ["light", "dark"] {
@@ -2000,14 +2422,44 @@ mod utility_view_tests {
                             }
                             app.pull_requests.list = Some(pull_requests());
                             app.issues.list = Some(issues());
-                            if name == "issue-detail" {
+                            if name == "issue-filters" {
+                                app.issues.menu =
+                                    Some(IssueMenu::Filters(Some(FilterSection::Projects)));
+                                app.issues.hidden_projects = vec!["p2".to_owned()];
+                            }
+                            if name == "pr-sort" {
+                                app.pull_requests.sort_open = true;
+                            }
+                            if name == "issue-state-menu" {
+                                app.issues.menu = Some(IssueMenu::State);
+                            }
+                            if name.starts_with("issue-detail") || name == "issue-state-menu" {
                                 app.issues.selected = app.issues.list.as_ref().and_then(|list| {
                                     list.entries
                                         .iter()
                                         .find(|entry| entry.key == "4133")
                                         .cloned()
                                 });
-                                app.issues.detail = Some(issue_detail());
+                                let mut detail = issue_detail();
+                                detail.states = serde_json::from_value(json!([
+                                    { "category": "open", "name": "Open" },
+                                    { "category": "closed", "name": "Closed" }
+                                ]))
+                                .expect("states");
+                                app.issues.detail = Some(detail);
+                            }
+                            if name == "pr-detail" {
+                                app.pull_requests.selected =
+                                    app.pull_requests.list.as_ref().and_then(|list| {
+                                        list.entries
+                                            .iter()
+                                            .find(|entry| entry.number == 49701)
+                                            .cloned()
+                                    });
+                                app.pull_requests.detail = Some(pull_request_detail());
+                            }
+                            if name == "usage-cost" {
+                                app.usage.metric = super::super::usage_modal::UsageMetric::Cost;
                             }
                             app.usage.report = Some(usage());
                             app.refresh();

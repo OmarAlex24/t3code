@@ -1,47 +1,106 @@
-//! The Usage view (`_chat.usage.tsx`): each provider's usage limits with their reset countdowns,
-//! this workspace's activity counted from the synced shell, and the period's token and cost
-//! totals from `server.getUsageSummary`, in the route modal Settings opens in (`AppRouteModal`).
+//! The Usage view (`_chat.usage.tsx`, `UsagePage`): each provider's usage limits with their
+//! pace and reset countdowns, or the period's cost or tokens from `server.getUsageSummary`, in the
+//! route modal Settings opens in (`AppRouteModal`). `c` / `t` / `l` pick the metric and
+//! `⌘⇧1`–`⌘⇧4` the period (`usageShortcuts.ts`).
 
-use rune::{Color, Cursor, El, col, el, row, text};
+use rune::tok::TextStyle;
+use rune::{Color, Cursor, El, Key, KeyEvent, Shape, col, el, row, text};
 use t3_client_runtime::utility_rpc::{
-    Activity, Feed, Fetched, LimitWindow, ProviderLimits, ProviderUsage, UsageReport, UsageTotals,
+    Feed, Fetched, LimitWindow, ProviderLimits, ProviderUsage, UsageReport, UsageTotals,
     UtilityRequest, Wake,
 };
 use t3_client_runtime::view_model::age_label;
 
-use super::pull_requests_panel::{page, refresh_button, segment, segment_track};
-use crate::app::{App, UiCommand};
+use super::pull_requests_panel::{page, segment, segment_track};
+use crate::app::{App, Overlay, UiCommand};
 use crate::icons;
 use crate::provider_icons::{provider_glyph, provider_mark};
-use crate::theme::{Palette, type_};
-use crate::view::parts::{Bind, Tone, banner, card, empty_state, fade};
-use crate::view::{dialog_size, glyph, icon_button, route_modal};
+use crate::theme::{Palette, metrics, mix_srgb, srgb, type_};
+use crate::view::parts::{self, Bind, Tone, banner, empty_state};
+use crate::view::{glyph, icon_button, route_modal};
 
-/// The periods the totals cover (`WINDOW_OPTIONS`).
-pub const PERIODS: [(u16, &str); 4] = [
-    (1, "Past 24h"),
-    (7, "7 days"),
-    (30, "30 days"),
-    (90, "90 days"),
+/// The periods the totals cover (`WINDOW_OPTIONS`), with their `⌘⇧` digit.
+pub const PERIODS: [(u16, &str, char); 4] = [
+    (1, "Past 24h", '1'),
+    (7, "7 days", '2'),
+    (30, "30 days", '3'),
+    (90, "90 days", '4'),
 ];
 
-/// Below this much remaining a limit bar turns to the warning ink.
-const LOW_PERCENT: u8 = 25;
+/// `text-4xl font-semibold`: the period's cost or tokens.
+const FIGURE: TextStyle = TextStyle::new(36.0, 600.0).lh(40.0);
 
-/// Below this much remaining a limit bar turns to the error ink.
-const CRITICAL_PERCENT: u8 = 10;
+/// `text-3xl font-semibold`: what a limit has left.
+const LEFT: TextStyle = TextStyle::new(30.0, 600.0).lh(36.0);
+
+/// `text-base font-medium`: a total.
+const TOTAL: TextStyle = TextStyle::new(16.0, 500.0).lh(24.0);
+
+/// `text-2xs`: a provider's session count, a refill chip.
+const TINY: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
+
+/// What the view shows (`METRIC_OPTIONS`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UsageMetric {
+    /// The API-priced estimate.
+    Cost,
+    /// Tokens processed.
+    Tokens,
+    /// What each provider's plan has left.
+    #[default]
+    Limits,
+}
+
+impl UsageMetric {
+    /// Every metric, in the web's order.
+    pub const ALL: [Self; 3] = [Self::Cost, Self::Tokens, Self::Limits];
+
+    /// As the metric tabs label it.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cost => "Cost",
+            Self::Tokens => "Tokens",
+            Self::Limits => "Limits",
+        }
+    }
+
+    /// Its key segment.
+    #[must_use]
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Cost => "cost",
+            Self::Tokens => "tokens",
+            Self::Limits => "limits",
+        }
+    }
+
+    /// The plain key that picks it (`usage.cost`, `usage.tokens`, `usage.limits`).
+    fn key(self) -> char {
+        match self {
+            Self::Cost => 'c',
+            Self::Tokens => 't',
+            Self::Limits => 'l',
+        }
+    }
+}
 
 /// What the Usage view asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageAction {
+    /// Show another metric.
+    Metric(UsageMetric),
     /// Total another period.
     Period(u16),
     /// Probe the limits again and rescan the period.
     Refresh,
 }
 
-/// The view's model: the period, and the last report.
+/// The view's model: the metric and period (`usagePagePreferences`' defaults), and the last
+/// report.
 pub struct UsageView {
+    /// What is shown.
+    pub metric: UsageMetric,
     /// How many days, ending today, the totals cover.
     pub days: u16,
     /// The last report that arrived.
@@ -57,7 +116,8 @@ pub struct UsageView {
 impl Default for UsageView {
     fn default() -> Self {
         Self {
-            days: 7,
+            metric: UsageMetric::Limits,
+            days: 30,
             report: None,
             error: None,
             unsupported: false,
@@ -100,10 +160,19 @@ impl UsageView {
         self.feed.is_pending()
     }
 
-    /// Applies what the view handles itself; whether the host has work to do.
+    /// Applies what the view handles itself; whether the host has work to do. Limits are always
+    /// current, so they have no period.
     pub fn reduce(&mut self, action: UsageAction) -> bool {
         match action {
-            UsageAction::Period(days) if days == self.days => false,
+            UsageAction::Metric(metric) => {
+                self.metric = metric;
+                false
+            }
+            UsageAction::Period(days)
+                if days == self.days || self.metric == UsageMetric::Limits =>
+            {
+                false
+            }
             UsageAction::Period(days) => {
                 self.days = days;
                 true
@@ -111,6 +180,55 @@ impl UsageView {
             UsageAction::Refresh => true,
         }
     }
+}
+
+/// What a key does while Usage is open (`resolveUsageShortcut`): `c` / `t` / `l` pick the
+/// metric, `⌘⇧1`–`⌘⇧4` the period; nothing while a text field has focus.
+#[must_use]
+pub fn shortcut_action(event: &KeyEvent, text_focused: bool) -> Option<UsageAction> {
+    if text_focused {
+        return None;
+    }
+    let mods = event.mods;
+    match &event.key {
+        Key::Text(typed) if !(mods.cmd || mods.ctrl || mods.alt || mods.shift) => {
+            let mut chars = typed.chars();
+            let (Some(typed), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            UsageMetric::ALL
+                .into_iter()
+                .find(|metric| metric.key() == typed.to_ascii_lowercase())
+                .map(UsageAction::Metric)
+        }
+        _ if mods.shift && !mods.alt => {
+            // US layouts type `!@#$` with Shift held.
+            let digit = match crate::app::command_char(event)? {
+                '!' => '1',
+                '@' => '2',
+                '#' => '3',
+                '$' => '4',
+                other => other,
+            };
+            PERIODS
+                .iter()
+                .find(|(.., key)| *key == digit)
+                .map(|(days, ..)| UsageAction::Period(*days))
+        }
+        _ => None,
+    }
+}
+
+/// Runs a Usage shortcut while Usage is open; whether `event` was one.
+pub fn shortcut(app: &mut App, event: &KeyEvent, text_focused: bool) -> bool {
+    if app.overlay != Overlay::Usage {
+        return false;
+    }
+    let Some(action) = shortcut_action(event, text_focused) else {
+        return false;
+    };
+    dispatch(app, action);
+    true
 }
 
 /// `12`, `3.4K`, `1.2M`, `5B`: a count to one decimal of its unit.
@@ -150,125 +268,234 @@ fn share(part: u64, whole: u64) -> f32 {
     f32::from(u16::try_from(permille.min(1_000)).unwrap_or(1_000)) / 1_000.0
 }
 
-/// The bar's ink for what is left: the action colour, the warning under 25%, the error under 10%.
-pub fn limit_ink(remaining: u8, palette: &Palette) -> Color {
-    if remaining < CRITICAL_PERCENT {
-        palette.error
-    } else if remaining < LOW_PERCENT {
-        palette.warning
+/// `formatPercent`: one decimal, never rounding a part up to the whole or down to nothing.
+fn percent(fraction: f64) -> String {
+    let percent = fraction * 100.0;
+    if percent > 0.0 && percent < 0.1 {
+        "<0.1%".to_owned()
+    } else if percent < 100.0 && percent > 99.9 {
+        ">99.9%".to_owned()
     } else {
-        palette.primary
+        let rounded = format!("{percent:.1}");
+        format!("{}%", rounded.trim_end_matches(".0"))
+    }
+}
+
+/// A usage provider's colour (`PROVIDER_PRESENTATION`, `barColor`), by usage kind or driver.
+fn provider_color(kind: &str, palette: &Palette) -> Color {
+    match kind {
+        "claude" | "claudeAgent" => srgb(0xd9_7757),
+        "grok" => mix_srgb(palette.background, palette.foreground, 0.72),
+        "cursor" => srgb(0x8b_8b8b),
+        "opencode" => srgb(0x5b_9bbd),
+        "antigravity" => srgb(0x8c_7bd1),
+        "pi" => srgb(0x4d_9f8a),
+        "muse" => srgb(0x08_66ff),
+        _ => palette.foreground,
     }
 }
 
 /// The name of a usage provider kind (`PROVIDER_PRESENTATION`).
 fn provider_name(kind: &str) -> String {
     match kind {
-        "claude" => "Claude".to_owned(),
+        "claude" => "Claude Code".to_owned(),
         "codex" => "Codex".to_owned(),
         "grok" => "Grok".to_owned(),
         "cursor" => "Cursor".to_owned(),
         "opencode" => "OpenCode".to_owned(),
         "antigravity" => "Antigravity".to_owned(),
         "pi" => "Pi".to_owned(),
-        "muse" => "Muse".to_owned(),
+        "muse" => "Muse Code".to_owned(),
         other => other.to_owned(),
     }
 }
 
-/// A section heading: a semibold title over a muted line.
-fn heading(key: &str, title: &str, detail: &str, palette: &Palette) -> El {
-    col()
-        .key(key.to_owned())
-        .w_full()
-        .gap(2.0)
-        .child(
-            text(title.to_owned())
-                .font(type_::BODY_MEDIUM)
-                .color(palette.foreground),
-        )
-        .child(
-            text(detail.to_owned())
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .wrap(),
-        )
+/// How spending runs against the window (`LimitPace`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pace {
+    Ahead,
+    On,
+    Under,
 }
 
-/// One window: its label and what is left, the bar, and when it resets (`LimitWindows`).
-fn window_row(key: String, window: &LimitWindow, now_ms: i64, palette: &Palette) -> El {
-    let remaining = window.remaining_percent();
-    let ink = limit_ink(remaining, palette);
-    let resets = window.resets_in(now_ms).unwrap_or_default();
-    let summary = if resets.is_empty() {
-        format!("{}: {remaining}% left", window.label)
+/// How much of `window` has passed at `now_ms`, 0 to 1 (`elapsedShare`).
+fn elapsed(window: &LimitWindow, now_ms: i64) -> Option<f64> {
+    let length = i64::try_from(window.window_duration_mins?)
+        .ok()?
+        .checked_mul(60_000)?;
+    if length <= 0 {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)] // reason: milliseconds well inside f64's exact range
+    let share = (length - (window.resets_at? - now_ms)) as f64 / length as f64;
+    Some(share.clamp(0.0, 1.0))
+}
+
+/// `paceOf`: more than five points either side of even spending is ahead or under.
+fn pace(window: &LimitWindow, now_ms: i64) -> Option<Pace> {
+    let gap = window.used_percent - elapsed(window, now_ms)? * 100.0;
+    Some(if gap > 5.0 {
+        Pace::Ahead
+    } else if gap < -5.0 {
+        Pace::Under
     } else {
-        format!(
-            "{}: {remaining}% left, {}",
-            window.label,
-            resets.to_lowercase()
-        )
+        Pace::On
+    })
+}
+
+/// The pace glyph, its words as tooltip and accessible name (`PaceIcon`).
+fn pace_mark(key: String, pace: Pace, palette: &Palette) -> El {
+    let (icon, words) = match pace {
+        Pace::Ahead => (
+            &icons::TRENDING_UP,
+            "Ahead of pace: spending faster than the window elapses",
+        ),
+        Pace::On => (&icons::GAUGE, "On pace with the window"),
+        Pace::Under => (
+            &icons::TRENDING_DOWN,
+            "Under pace: headroom left for the rest of the window",
+        ),
     };
-    let mut track = el()
-        .key(format!("{key}/bar"))
+    el().key(key)
+        .role("img")
+        .label(words.to_owned())
+        .help(words.to_owned())
+        .child(glyph(icon, 14.0, palette.muted))
+}
+
+/// `PoolBar`: what is left in the provider's colour on the muted track and the even-spending
+/// line where it would be (both painted under the bar's words), the provider and its percentage,
+/// and the refill countdown.
+fn limit_bar(
+    key: String,
+    window: &LimitWindow,
+    name: &str,
+    color: Color,
+    now_ms: i64,
+    palette: &Palette,
+) -> El {
+    let remaining = window.remaining_percent();
+    let refill = window
+        .resets_in(now_ms)
+        .map(|resets| format!("↻ {}", resets.trim_start_matches("Resets in ")));
+    let summary = match &refill {
+        Some(refill) => format!("{name}: {remaining}% left, {refill}"),
+        None => format!("{name}: {remaining}% left"),
+    };
+    let fill = color.alpha(0.35);
+    let tick = palette.foreground;
+    let left = f32::from(remaining) / 100.0;
+    #[allow(clippy::cast_possible_truncation)] // reason: a fraction of one
+    let even = elapsed(window, now_ms).map(|passed| ((1.0 - passed) as f32).clamp(0.0, 1.0));
+    row()
+        .key(key)
         .role("img")
         .label(summary.clone())
         .help(summary)
-        .h(12.0)
+        .h(32.0)
         .grow(1.0)
         .min_w(48.0)
-        .radius(6.0)
-        .fill(palette.surface_muted)
-        .clip_rounded(6.0);
-    if remaining > 0 {
-        track = track.child(
-            el().h_full()
-                .w_frac(f32::from(remaining) / 100.0)
-                .radius(6.0)
-                .fill(ink),
-        );
-    }
-    row()
-        .key(key)
-        .w_full()
-        .gap(16.0)
+        .px(8.0)
+        .gap(6.0)
         .center_y()
+        .radius(metrics::RADIUS_MD)
+        .fill(palette.surface_muted)
+        .clip_rounded(metrics::RADIUS_MD)
+        .shape_with(move |[width, height], _| {
+            let mut shape = Shape::new();
+            if left > 0.0 {
+                shape =
+                    shape.rounded_rect([0.0, 0.0, width * left, height], metrics::RADIUS_MD, fill);
+            }
+            if let Some(even) = even {
+                let at = (width * even).clamp(3.0, (width - 3.0).max(3.0));
+                shape = shape.rounded_rect([at - 1.0, 2.0, 2.0, height - 4.0], 1.0, tick);
+            }
+            shape
+        })
+        .child(
+            text(name.to_owned())
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.foreground)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
+        .child(
+            text(format!("{remaining}%"))
+                .font(TextStyle::new(12.0, 600.0).lh(16.0))
+                .color(palette.foreground),
+        )
+        .child(el().grow(1.0).h(1.0))
+        .children(refill.map(|refill| {
+            row()
+                .px(6.0)
+                .py(2.0)
+                .radius(metrics::RADIUS_SM)
+                .fill(palette.background.alpha(0.85))
+                .child(text(refill).font(TINY).color(palette.foreground))
+        }))
+}
+
+/// One window's card (`PoolWindowCard`): its name, what is left and the pace beside its bar.
+fn window_card(
+    key: &str,
+    window: &LimitWindow,
+    limits: &ProviderLimits,
+    now_ms: i64,
+    palette: &Palette,
+) -> El {
+    let remaining = window.remaining_percent();
+    let stats = col()
+        .w(176.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(4.0)
+        .child(
+            text(window.label.clone())
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground)
+                .truncate(),
+        )
         .child(
             row()
-                .w(176.0)
-                .shrink()
-                .min_w(0.0)
                 .gap(8.0)
                 .center_y()
                 .child(
-                    text(window.label.clone())
-                        .font(type_::SMALL)
-                        .color(palette.muted)
-                        .truncate()
-                        .min_w(0.0)
-                        .grow(1.0)
-                        .shrink(),
-                )
-                .child(
-                    text(format!("{remaining}% left"))
-                        .font(type_::SMALL_MEDIUM)
+                    text(format!("{remaining}%"))
+                        .key(format!("{key}/left"))
+                        .font(LEFT)
                         .color(palette.foreground),
+                )
+                .child(text("left").font(type_::BODY).color(palette.muted))
+                .children(
+                    pace(window, now_ms)
+                        .map(|pace| pace_mark(format!("{key}/pace-mark"), pace, palette)),
                 ),
-        )
-        .child(track)
-        .child(
-            text(resets)
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .align(rune::Align::End)
-                .w(120.0)
-                .shrink()
-                .min_w(0.0)
-                .truncate(),
-        )
+        );
+    let bar = limit_bar(
+        format!("{key}/bar"),
+        window,
+        limits.provider.label(),
+        provider_color(&limits.provider.driver, palette),
+        now_ms,
+        palette,
+    );
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .padding(16.0)
+        .gap(24.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .border(1.0, palette.hairline(0.6))
+        .child(stats)
+        .child(bar)
 }
 
-fn limits_card(limits: &ProviderLimits, now_ms: i64, palette: &Palette) -> El {
+/// A provider's section (`PoolSection`): its mark and name, then a card per window, or why there
+/// are none.
+fn limits_section(limits: &ProviderLimits, now_ms: i64, palette: &Palette) -> El {
     let key = format!("usage/limits/{}", limits.provider.instance_id);
     let checked = limits
         .checked_at
@@ -276,12 +503,12 @@ fn limits_card(limits: &ProviderLimits, now_ms: i64, palette: &Palette) -> El {
             "now" => "Checked just now".to_owned(),
             age => format!("Checked {age} ago"),
         });
-    let header = row()
+    let heading = row()
         .key(format!("{key}/header"))
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(provider_mark(&limits.provider, 18.0, palette))
+        .child(provider_mark(&limits.provider, 20.0, palette))
         .child(
             text(limits.provider.label().to_owned())
                 .font(type_::BODY_MEDIUM)
@@ -297,170 +524,307 @@ fn limits_card(limits: &ProviderLimits, now_ms: i64, palette: &Palette) -> El {
                 .font(type_::SMALL)
                 .color(palette.muted)
         }));
-    let mut body = col().w_full().gap(10.0).child(header);
-    for (index, window) in limits.windows.iter().enumerate() {
-        body = body.child(window_row(
-            format!("{key}/window/{index}"),
-            window,
-            now_ms,
-            palette,
-        ));
-    }
-    if let Some(note) = limits.note.as_deref() {
-        body = body.child(
+    col()
+        .key(key.clone())
+        .w_full()
+        .gap(12.0)
+        .child(heading)
+        .children(limits.windows.iter().enumerate().map(|(index, window)| {
+            window_card(
+                &format!("{key}/window/{index}"),
+                window,
+                limits,
+                now_ms,
+                palette,
+            )
+        }))
+        .children(limits.note.as_deref().map(|note| {
             text(note.to_owned())
                 .key(format!("{key}/note"))
                 .font(type_::SMALL)
                 .color(palette.muted)
+                .wrap()
+        }))
+}
+
+/// The Limits metric (`UsageLimitsPooled`).
+fn limits_view(view: &UsageView, now_ms: i64, palette: &Palette) -> El {
+    let body = col().key("usage/limits").w_full().gap(32.0);
+    match view.report.as_ref() {
+        Some(report) if report.limits.is_empty() => body.child(
+            text("No provider on the selected environments reports subscription limits.")
+                .key("usage/limits/empty")
+                .font(type_::BODY)
+                .color(palette.muted)
                 .wrap(),
+        ),
+        Some(report) => body.children(
+            report
+                .limits
+                .iter()
+                .map(|limits| limits_section(limits, now_ms, palette)),
+        ),
+        None => body.child(placeholder(view, "Loading limits…", palette)),
+    }
+}
+
+/// What stands in for a report that has not arrived.
+fn placeholder(view: &UsageView, loading: &str, palette: &Palette) -> El {
+    if view.unsupported {
+        return empty_state(
+            "usage/unsupported",
+            &icons::CHART,
+            "Usage unavailable",
+            "Update your T3 Code server to see usage.",
+            None,
+            palette,
         );
     }
-    card(key, palette).padding(16.0).child(body)
+    text(if view.loading() {
+        loading
+    } else {
+        "Connect an environment to see usage."
+    })
+    .key("usage/loading")
+    .font(type_::BODY)
+    .color(palette.muted)
 }
 
-/// A stat tile: a muted label over a figure.
-fn tile(key: &str, label: &str, value: String, palette: &Palette) -> El {
-    card(key.to_owned(), palette)
-        .px(14.0)
-        .py(12.0)
-        .gap(4.0)
-        .min_w(0.0)
-        .child(
-            text(label.to_owned())
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .truncate(),
-        )
-        .child(
-            text(value)
-                .key(format!("{key}/value"))
-                .font(type_::HEADING)
-                .color(palette.foreground)
-                .truncate(),
-        )
-}
-
-/// Tiles in as many equal columns as `width` fits, at least 140 points each.
-fn tiles(key: &str, items: Vec<El>, width: f32) -> El {
-    let mut columns: u16 = 1;
-    while usize::from(columns) < items.len() && f32::from(columns + 1) * 152.0 - 12.0 <= width {
-        columns += 1;
+/// `N session(s)`.
+fn sessions(count: u64) -> String {
+    if count == 1 {
+        "1 session".to_owned()
+    } else {
+        format!("{count} sessions")
     }
-    el().key(key.to_owned())
-        .w_full()
-        .equal_columns(usize::from(columns))
-        .gap(12.0)
-        .children(items)
 }
 
-fn activity_section(activity: Activity, width: f32, palette: &Palette) -> Vec<El> {
-    let count = |value: usize| value.to_string();
-    vec![
-        heading(
-            "usage/activity",
-            "Activity",
-            "This workspace's projects, threads and turns, counted from what is synced here.",
-            palette,
-        ),
-        tiles(
-            "usage/activity/tiles",
-            vec![
-                tile(
-                    "usage/activity/projects",
-                    "Projects",
-                    count(activity.projects),
-                    palette,
-                ),
-                tile(
-                    "usage/activity/threads",
-                    "Threads",
-                    count(activity.threads),
-                    palette,
-                ),
-                tile(
-                    "usage/activity/working",
-                    "Working now",
-                    count(activity.working),
-                    palette,
-                ),
-                tile(
-                    "usage/activity/turns",
-                    "Threads with turns",
-                    count(activity.with_turns),
-                    palette,
-                ),
-                tile(
-                    "usage/activity/items",
-                    "Timeline items",
-                    compact(activity.items),
-                    palette,
-                ),
-                tile(
-                    "usage/activity/archived",
-                    "Archived",
-                    count(activity.archived),
-                    palette,
-                ),
-            ],
-            width,
-        ),
-    ]
-}
-
-fn provider_share(index: usize, usage: &ProviderUsage, total: u64, palette: &Palette) -> El {
+/// One provider's line in the overview: its dot, mark, name and sessions, its figure, and its
+/// share under them.
+fn provider_share(
+    index: usize,
+    usage: &ProviderUsage,
+    totals: &UsageTotals,
+    metric: UsageMetric,
+    palette: &Palette,
+) -> El {
     let key = format!("usage/providers/{index}");
-    let (kind, tokens, cost) = (usage.provider.as_str(), usage.tokens, usage.cost_usd);
-    let fraction = share(tokens, total);
-    row()
-        .key(key.clone())
-        .w_full()
-        .gap(12.0)
+    let kind = usage.provider.as_str();
+    let (value, detail) = if metric == UsageMetric::Cost {
+        let fraction = if totals.cost_usd > 0.0 {
+            usage.cost_usd / totals.cost_usd
+        } else {
+            0.0
+        };
+        (
+            dollars(usage.cost_usd),
+            format!(
+                "{} of cost · {} tokens",
+                percent(fraction),
+                compact(usage.tokens)
+            ),
+        )
+    } else {
+        (
+            compact(usage.tokens),
+            format!(
+                "{} of tokens · {}",
+                percent(f64::from(share(usage.tokens, totals.tokens))),
+                dollars(usage.cost_usd)
+            ),
+        )
+    };
+    let name = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(8.0)
         .center_y()
         .child(
-            row()
-                .w(180.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(8.0)
-                .center_y()
-                .child(provider_glyph(kind, 16.0, palette.foreground))
-                .child(
-                    text(provider_name(kind))
-                        .font(type_::BODY)
-                        .color(palette.foreground)
-                        .truncate()
-                        .min_w(0.0)
-                        .shrink(),
-                ),
-        )
-        .child(
-            el().key(format!("{key}/bar"))
-                .h(8.0)
-                .grow(1.0)
-                .min_w(48.0)
+            el().size(8.0, 8.0)
                 .radius(4.0)
-                .fill(palette.surface_muted)
-                .clip_rounded(4.0)
-                .child(
-                    el().h_full()
-                        .w_frac(fraction)
-                        .radius(4.0)
-                        .fill(fade(palette.foreground, 0.7)),
-                ),
+                .fill(provider_color(kind, palette)),
+        )
+        .child(provider_glyph(kind, 16.0, palette.foreground))
+        .child(
+            text(provider_name(kind))
+                .font(type_::BODY)
+                .color(palette.foreground)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
         )
         .child(
-            text(format!("{} tokens · {}", compact(tokens), dollars(cost)))
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .align(rune::Align::End)
-                .w(150.0)
+            text(sessions(usage.sessions))
+                .font(TINY)
+                .color(palette.muted),
+        );
+    col()
+        .key(key.clone())
+        .w_full()
+        .gap(4.0)
+        .child(
+            row().w_full().gap(16.0).center_y().child(name).child(
+                text(value)
+                    .key(format!("{key}/value"))
+                    .font(type_::BODY_MEDIUM)
+                    .color(palette.foreground),
+            ),
+        )
+        .child(text(detail).font(type_::SMALL).color(palette.muted))
+}
+
+/// `UsageShareBar`: a titled bar of `segments` (the empty ones left out) and its legend.
+fn share_bar(key: &str, label: &str, segments: &[(&str, u64, Color)], palette: &Palette) -> El {
+    let shown: Vec<&(&str, u64, Color)> =
+        segments.iter().filter(|(_, value, _)| *value > 0).collect();
+    let whole: u64 = shown.iter().map(|(_, value, _)| value).sum();
+    let mut bar = row().key(format!("{key}/bar")).w_full().h(8.0).gap(2.0);
+    for (index, (name, value, color)) in shown.iter().enumerate() {
+        let outer = |at_edge: bool| if at_edge { 4.0 } else { 2.0 };
+        let (first, last) = (outer(index == 0), outer(index + 1 == shown.len()));
+        bar = bar.child(
+            el().key(format!("{key}/segment/{name}"))
+                .w_frac(share(*value, whole))
+                .min_w(4.0)
                 .shrink()
-                .min_w(0.0)
-                .truncate(),
+                .h_full()
+                .corners([first, last, last, first])
+                .fill(*color),
+        );
+    }
+    let legend = row()
+        .key(format!("{key}/legend"))
+        .w_full()
+        .gap(16.0)
+        .flex_wrap()
+        .children(shown.iter().map(|(name, value, color)| {
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(el().size(8.0, 8.0).radius(2.0).fill(*color))
+                .child(
+                    text((*name).to_owned())
+                        .font(type_::SMALL)
+                        .color(palette.muted),
+                )
+                .child(
+                    text(compact(*value))
+                        .font(type_::SMALL)
+                        .color(palette.foreground),
+                )
+        }));
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .gap(10.0)
+        .child(
+            text(label.to_owned())
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground),
+        )
+        .child(bar)
+        .child(legend)
+}
+
+/// The period's headline figure and how many sessions it came from.
+fn headline(totals: &UsageTotals, metric: UsageMetric, palette: &Palette) -> El {
+    col()
+        .key("usage/headline")
+        .gap(4.0)
+        .child(
+            text(if metric == UsageMetric::Cost {
+                dollars(totals.cost_usd)
+            } else {
+                compact(totals.tokens)
+            })
+            .key("usage/headline/value")
+            .font(FIGURE)
+            .color(palette.foreground),
+        )
+        .child(
+            text(if metric == UsageMetric::Cost {
+                format!("{} · API estimate", sessions(totals.sessions))
+            } else {
+                sessions(totals.sessions)
+            })
+            .font(type_::SMALL)
+            .color(palette.muted),
         )
 }
 
-fn ready_totals(totals: &UsageTotals, width: f32, palette: &Palette) -> Vec<El> {
+/// `Totals`: five figures in a row (`Metric`).
+fn totals_row(totals: &UsageTotals, palette: &Palette) -> El {
+    let figures = [
+        ("tokens", "Processed tokens", compact(totals.tokens)),
+        ("cached", "Cached input", compact(totals.cached_input)),
+        ("uncached", "Uncached input", compact(totals.uncached_input)),
+        ("output", "Output", compact(totals.output)),
+        (
+            "savings",
+            "Cache savings",
+            dollars(totals.cache_savings_usd),
+        ),
+    ];
+    col()
+        .key("usage/totals")
+        .w_full()
+        .gap(8.0)
+        .child(
+            text("Totals")
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground),
+        )
+        .child(
+            el().key("usage/totals/grid")
+                .w_full()
+                .py(4.0)
+                .equal_columns(5)
+                .gap(24.0)
+                .children(figures.into_iter().map(|(key, label, value)| {
+                    col()
+                        .key(format!("usage/totals/{key}"))
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(label)
+                                .font(type_::SMALL)
+                                .color(palette.muted)
+                                .truncate(),
+                        )
+                        .child(
+                            text(value)
+                                .key(format!("usage/totals/{key}/value"))
+                                .font(TOTAL)
+                                .color(palette.foreground),
+                        )
+                })),
+        )
+}
+
+/// The Cost and Tokens metrics (`UsageOverview`): the period's figure and each provider's share,
+/// the totals, and for tokens how they split by type.
+fn overview(view: &UsageView, totals: &UsageTotals, palette: &Palette) -> Vec<El> {
+    let metric = view.metric;
+    let mut ranked: Vec<&ProviderUsage> = totals
+        .providers
+        .iter()
+        .filter(|provider| provider.tokens > 0 || provider.cost_usd > 0.0)
+        .collect();
+    if metric == UsageMetric::Tokens {
+        ranked.sort_by_key(|provider| std::cmp::Reverse(provider.tokens));
+    }
+    let summary = col()
+        .key("usage/summary")
+        .w_full()
+        .max_w(288.0)
+        .gap(20.0)
+        .child(headline(totals, metric, palette))
+        .children(
+            ranked
+                .into_iter()
+                .enumerate()
+                .map(|(index, provider)| provider_share(index, provider, totals, metric, palette)),
+        );
     let mut section = Vec::new();
     if totals.access_requests > 0 {
         let detail = if totals.access_requests == 1 {
@@ -479,45 +843,34 @@ fn ready_totals(totals: &UsageTotals, width: f32, palette: &Palette) -> Vec<El> 
             palette,
         ));
     }
-    let figures = [
-        ("tokens", "Processed tokens", compact(totals.tokens)),
-        ("cached", "Cached input", compact(totals.cached_input)),
-        ("uncached", "Uncached input", compact(totals.uncached_input)),
-        ("output", "Output", compact(totals.output)),
-        ("cost", "Cost", dollars(totals.cost_usd)),
-        (
-            "savings",
-            "Cache savings",
-            dollars(totals.cache_savings_usd),
-        ),
-    ];
-    section.push(tiles(
-        "usage/totals/tiles",
-        figures
-            .into_iter()
-            .map(|(key, label, value)| tile(&format!("usage/totals/{key}"), label, value, palette))
-            .collect(),
-        width,
-    ));
-    section.push(if totals.providers.is_empty() {
-        text("No activity in this window.")
-            .key("usage/totals/empty")
-            .font(type_::BODY)
-            .color(palette.muted)
-    } else {
-        card("usage/providers".into(), palette)
-            .padding(16.0)
-            .gap(10.0)
-            .children(
-                totals
-                    .providers
-                    .iter()
-                    .enumerate()
-                    .map(|(index, provider)| {
-                        provider_share(index, provider, totals.tokens, palette)
-                    }),
-            )
-    });
+    section.push(summary);
+    section.push(totals_row(totals, palette));
+    if metric == UsageMetric::Tokens && totals.tokens > 0 {
+        let ink = |share: f32| mix_srgb(palette.background, palette.foreground, share);
+        section.push(share_bar(
+            "usage/token-types",
+            "Tokens by type",
+            &[
+                (
+                    "Input",
+                    totals.uncached_input.saturating_sub(totals.cache_write),
+                    ink(0.6),
+                ),
+                ("Cache read", totals.cached_input, ink(0.3)),
+                ("Cache write", totals.cache_write, ink(0.72)),
+                ("Output", totals.output, ink(1.0)),
+            ],
+            palette,
+        ));
+    }
+    if totals.providers.is_empty() {
+        section.push(
+            text("No activity in this window.")
+                .key("usage/totals/empty")
+                .font(type_::BODY)
+                .color(palette.muted),
+        );
+    }
     if totals.refreshing {
         section.push(
             text("Reading the latest transcripts; refresh for fresh totals.")
@@ -529,101 +882,9 @@ fn ready_totals(totals: &UsageTotals, width: f32, palette: &Palette) -> Vec<El> 
     section
 }
 
-fn totals_section(
-    view: &UsageView,
-    totals: &Fetched<UsageTotals>,
-    width: f32,
-    palette: &Palette,
-) -> Vec<El> {
-    let period = PERIODS
-        .iter()
-        .find(|(days, _)| *days == view.days)
-        .map_or("This period", |(_, label)| *label);
-    let mut section = vec![heading(
-        "usage/totals",
-        &format!("Tokens and cost · {period}"),
-        "Read from the providers' transcripts on this server; cost is an API-priced estimate (UTC days).",
-        palette,
-    )];
-    match totals {
-        Fetched::Unsupported => section.push(
-            text("This server does not report token usage yet.")
-                .key("usage/totals/unsupported")
-                .font(type_::BODY)
-                .color(palette.muted),
-        ),
-        Fetched::Failed(error) => section.push(banner(
-            "usage/totals/failed",
-            Tone::Warning,
-            "Could not read token usage",
-            error,
-            palette,
-        )),
-        Fetched::Ready(totals) => section.extend(ready_totals(totals, width, palette)),
-    }
-    section
-}
-
-fn toolbar<S: 'static>(
-    view: &UsageView,
-    bind: Bind<S, UsageView, UsageAction>,
-    palette: &Palette,
-) -> El {
-    let mut periods = segment_track("usage/period", "Usage period", palette);
-    for (days, label) in PERIODS {
-        periods = periods.child(
-            segment(
-                format!("usage/period/{days}"),
-                label,
-                days == view.days,
-                palette,
-            )
-            .on_press(bind.send(UsageAction::Period(days))),
-        );
-    }
-    row()
-        .key("usage/toolbar")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(8.0)
-                .center_y()
-                .child(glyph(&icons::CHART, 16.0, palette.muted))
-                .child(
-                    text("Limits, activity and spend")
-                        .font(type_::SMALL)
-                        .color(palette.muted)
-                        .truncate()
-                        .min_w(0.0)
-                        .shrink(),
-                ),
-        )
-        .child(periods)
-        .child(refresh_button(
-            "usage/refresh",
-            "Refresh usage",
-            view.loading(),
-            bind.send(UsageAction::Refresh),
-            palette,
-        ))
-}
-
-/// The view, `width` points wide, filling its parent.
-pub fn render<S: 'static>(
-    view: &UsageView,
-    activity: Activity,
-    now_ms: i64,
-    width: f32,
-    bind: Bind<S, UsageView, UsageAction>,
-    palette: &Palette,
-) -> El {
-    let inner = (width.min(super::pull_requests_panel::PAGE_MAX_WIDTH) - 48.0).max(0.0);
-    let mut content = vec![toolbar(view, bind, palette)];
+/// The view, filling its parent.
+pub fn render(view: &UsageView, now_ms: i64, palette: &Palette) -> El {
+    let mut content = Vec::new();
     if let Some(error) = view.error.as_deref() {
         content.push(banner(
             "usage/failed",
@@ -637,51 +898,95 @@ pub fn render<S: 'static>(
             palette,
         ));
     }
-    content.push(heading(
-        "usage/limits",
-        "Limits",
-        "What each provider's plan has left, and when it resets.",
-        palette,
-    ));
-    match view.report.as_ref() {
-        Some(report) if report.limits.is_empty() => content.push(
-            text("No provider reports usage limits. Sign in to a provider with a plan to see them here.")
-                .key("usage/limits/empty")
-                .font(type_::BODY)
-                .color(palette.muted)
-                .wrap(),
-        ),
-        Some(report) => content.push(
-            col()
-                .key("usage/limits/cards")
-                .w_full()
-                .gap(12.0)
-                .children(report.limits.iter().map(|limits| limits_card(limits, now_ms, palette))),
-        ),
-        None if view.unsupported => content.push(empty_state(
-            "usage/unsupported",
-            &icons::CHART,
-            "Usage unavailable",
-            "Update your T3 Code server to see usage.",
-            None,
-            palette,
-        )),
-        None => content.push(
-            text(if view.loading() { "Loading limits…" } else { "Limits load when the server is reachable." })
-                .key("usage/limits/loading")
-                .font(type_::BODY)
-                .color(palette.muted),
-        ),
-    }
-    content.extend(activity_section(activity, inner, palette));
-    if let Some(report) = view.report.as_ref() {
-        content.extend(totals_section(view, &report.totals, inner, palette));
+    if view.metric == UsageMetric::Limits {
+        content.push(limits_view(view, now_ms, palette));
+    } else {
+        match view.report.as_ref().map(|report| &report.totals) {
+            Some(Fetched::Ready(totals)) => content.extend(overview(view, totals, palette)),
+            Some(Fetched::Unsupported) => content.push(
+                text("This server does not report token usage yet.")
+                    .key("usage/totals/unsupported")
+                    .font(type_::BODY)
+                    .color(palette.muted),
+            ),
+            Some(Fetched::Failed(error)) => content.push(banner(
+                "usage/totals/failed",
+                Tone::Warning,
+                "Could not read token usage",
+                error,
+                palette,
+            )),
+            None => content.push(placeholder(view, "Loading usage…", palette)),
+        }
     }
     page("usage", "Usage", content, palette)
 }
 
-/// The modal's header (`UsagePage`'s `min-h-12` bar): the `Usage` title, then its close button.
-fn header(palette: &Palette) -> El {
+/// The header's controls (`topbarContent`): the period track (not for Limits, which have none),
+/// the metric track, then Refresh.
+fn controls<S: 'static>(
+    view: &UsageView,
+    bind: Bind<S, UsageView, UsageAction>,
+    palette: &Palette,
+) -> El {
+    let mut controls = row().key("usage/toolbar").gap(8.0).center_y();
+    if view.metric != UsageMetric::Limits {
+        let mut periods = segment_track("usage/period", "Usage period", palette);
+        for (days, label, digit) in PERIODS {
+            periods = periods.child(
+                segment(
+                    format!("usage/period/{days}"),
+                    label,
+                    days == view.days,
+                    palette,
+                )
+                .help(format!(
+                    "{label} ({})",
+                    crate::view::shortcut_label(&format!("mod+shift+{digit}"), crate::view::MAC)
+                ))
+                .on_press(bind.send(UsageAction::Period(days))),
+            );
+        }
+        controls = controls.child(periods);
+    }
+    let mut metrics = segment_track("usage/metric", "Usage metric", palette);
+    for metric in UsageMetric::ALL {
+        metrics = metrics.child(
+            segment(
+                format!("usage/metric/{}", metric.slug()),
+                metric.label(),
+                metric == view.metric,
+                palette,
+            )
+            .help(format!(
+                "{} ({})",
+                metric.label(),
+                metric.key().to_ascii_uppercase()
+            ))
+            .on_press(bind.send(UsageAction::Metric(metric))),
+        );
+    }
+    let label = if view.metric == UsageMetric::Limits {
+        "Refresh limits"
+    } else {
+        "Refresh usage"
+    };
+    let refresh =
+        icon_button("usage/refresh", label, &icons::REFRESH, palette).help(label.to_owned());
+    controls.child(metrics).child(parts::when_enabled(
+        refresh,
+        !view.loading(),
+        bind.send(UsageAction::Refresh),
+    ))
+}
+
+/// The modal's header (`UsagePage`'s `min-h-12` bar): the `Usage` title, the controls, then its
+/// close button.
+fn header<S: 'static>(
+    view: &UsageView,
+    bind: Bind<S, UsageView, UsageAction>,
+    palette: &Palette,
+) -> El {
     row()
         .key("usage/modal/header")
         .w_full()
@@ -699,6 +1004,7 @@ fn header(palette: &Palette) -> El {
                 .grow(1.0)
                 .min_w(0.0),
         )
+        .child(controls(view, bind, palette).mr(8.0))
         .child(
             icon_button("usage/modal/close", "Close usage", &icons::X, palette)
                 .cursor(Cursor::Pointer)
@@ -708,23 +1014,21 @@ fn header(palette: &Palette) -> El {
 
 /// The view in its route modal over the whole `window`, as `/usage` opens on the web.
 pub fn modal(app: &App, palette: &Palette, window: (f32, f32)) -> [El; 2] {
-    let (width, _) = dialog_size(window);
-    let body = render(
-        &app.usage,
-        app.store.read(t3_client_runtime::utility_rpc::activity),
-        app.now_ms,
-        width,
-        Bind {
-            model: |app: &mut App| &mut app.usage,
-            dispatch,
-        },
-        palette,
-    );
+    let bind = Bind {
+        model: |app: &mut App| &mut app.usage,
+        dispatch,
+    };
     let dialog = col()
         .key("usage/modal")
         .label("Usage")
-        .child(header(palette))
-        .child(col().w_full().grow(1.0).min_h(0.0).child(body));
+        .child(header(&app.usage, bind, palette))
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(render(&app.usage, app.now_ms, palette)),
+        );
     route_modal("usage/modal", dialog, palette, window.0)
 }
 
@@ -745,7 +1049,11 @@ pub fn dispatch(app: &mut App, action: UsageAction) {
 
 #[cfg(test)]
 mod tests {
-    use super::{compact, dollars, share};
+    use rune::{Key, KeyEvent, Mods};
+
+    use super::{
+        UsageAction, UsageMetric, UsageView, compact, dollars, percent, share, shortcut_action,
+    };
 
     #[test]
     fn counts_and_costs_read_the_way_the_web_writes_them() {
@@ -758,10 +1066,82 @@ mod tests {
         assert_eq!(dollars(1.25), "$1.25");
         assert_eq!(dollars(0.001), "<$0.01");
         assert_eq!(dollars(0.0), "$0.00");
+        assert_eq!(percent(0.25), "25%");
+        assert_eq!(percent(0.1234), "12.3%");
+        assert_eq!(percent(0.0001), "<0.1%");
+        assert_eq!(percent(0.9999), ">99.9%");
         assert!((share(1, 4) - 0.25).abs() < 1e-6);
         assert!(
             (share(5, 0) - 1.0).abs() < 1e-6,
             "an empty whole is all one part"
         );
+    }
+
+    #[test]
+    fn limits_have_no_period_and_switching_the_metric_reads_nothing() {
+        let mut view = UsageView::default();
+        assert_eq!(
+            (view.metric, view.days),
+            (UsageMetric::Limits, 30),
+            "usagePagePreferences' defaults"
+        );
+        assert!(
+            !view.reduce(UsageAction::Period(7)),
+            "limits are always current"
+        );
+        assert_eq!(view.days, 30);
+        assert!(!view.reduce(UsageAction::Metric(UsageMetric::Cost)));
+        assert!(view.reduce(UsageAction::Period(7)), "a new period is read");
+        assert!(!view.reduce(UsageAction::Period(7)));
+        assert!(view.reduce(UsageAction::Refresh));
+    }
+
+    #[test]
+    fn the_usage_shortcuts_pick_the_metric_and_period() {
+        let plain = |typed: &str| KeyEvent {
+            key: Key::Text(typed.into()),
+            mods: Mods::default(),
+        };
+        let chord = |typed: char| KeyEvent {
+            key: Key::Command(typed),
+            mods: Mods {
+                cmd: true,
+                shift: true,
+                ..Mods::default()
+            },
+        };
+        for (typed, metric) in [
+            ("c", UsageMetric::Cost),
+            ("t", UsageMetric::Tokens),
+            ("l", UsageMetric::Limits),
+        ] {
+            assert_eq!(
+                shortcut_action(&plain(typed), false),
+                Some(UsageAction::Metric(metric)),
+                "{typed}"
+            );
+        }
+        assert_eq!(
+            shortcut_action(&plain("c"), true),
+            None,
+            "a focused field keeps its typing"
+        );
+        assert_eq!(shortcut_action(&plain("x"), false), None);
+        let shifted = KeyEvent {
+            key: Key::Text("C".into()),
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        };
+        assert_eq!(shortcut_action(&shifted, false), None);
+        for (typed, days) in [('1', 1), ('@', 7), ('3', 30), ('$', 90)] {
+            assert_eq!(
+                shortcut_action(&chord(typed), false),
+                Some(UsageAction::Period(days)),
+                "{typed}"
+            );
+        }
+        assert_eq!(shortcut_action(&chord('5'), false), None);
     }
 }

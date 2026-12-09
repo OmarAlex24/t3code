@@ -3,18 +3,18 @@
 //! (`issues.detail`) beside a compact list, where it can be read, commented on (`issues.comment`)
 //! and worked on in a thread; only the issue's own link leaves for its tracker.
 
-use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune::{Align, Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Kit, Markdown, TextArea};
 use t3_client_runtime::utility_rpc::{
-    Feed, Fetched, HostSummary, IssueCategory, IssueComment, IssueDetail, IssueEntry, IssueGroup,
-    IssueList, IssueRef, IssueState, IssueStateFilter, UtilityRequest, Wake,
+    Feed, Fetched, HostSummary, IssueCategory, IssueDetail, IssueEntry, IssueGroup, IssueList,
+    IssueRef, IssueSort, IssueState, IssueStateFilter, UtilityRequest, Wake,
 };
 use t3_client_runtime::view_model::age_label;
 
 use super::pull_requests_panel::{
-    Context, age, author, avatar, draft_ink, ghost_rows, label_chip, labels, merged_ink, open_ink,
-    open_link, page, quick_action, refresh_button, row_body, row_frame, row_lines, segment,
-    segment_track, signal,
+    Context, age, author, avatar, draft_ink, ghost_rows, label_chip, labels, menu_button,
+    menu_item, menu_popup, menu_section, merged_ink, open_ink, open_link, page, quick_action,
+    refresh_button, row_body, row_frame, row_lines, signal,
 };
 use crate::app::{App, UiCommand};
 use crate::icons;
@@ -22,14 +22,46 @@ use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{self, Bind, Tone, banner, empty_state, fade, link_chip};
 use crate::view::{ButtonLook, glyph, icon_button, syntax, timeline};
 
-/// The list beside an open issue (`~360–400pt`), before it gives way on a narrow window.
-const LIST_WIDTH: f32 = 380.0;
+/// The list beside an open item (`~360–400pt`), before it gives way on a narrow window.
+pub const LIST_WIDTH: f32 = 380.0;
+
+/// The Issues view's open menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssueMenu {
+    /// `Sort issues`.
+    Sort,
+    /// `Filters`, with the submenu unfolded inside it.
+    Filters(Option<FilterSection>),
+    /// The open issue's state.
+    State,
+}
+
+/// A submenu of the Filters menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterSection {
+    /// Open, closed or both.
+    State,
+    /// Which projects' issues are listed.
+    Projects,
+}
 
 /// What the Issues view asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IssueAction {
     /// List another state.
     Filter(IssueStateFilter),
+    /// Order the list another way.
+    Sort(IssueSort),
+    /// Show or hide one project's issues.
+    ToggleProject(String),
+    /// List every project's issues again.
+    ShowAllProjects,
+    /// Open a menu, or close it when it is the one open.
+    ToggleMenu(IssueMenu),
+    /// Close the open menu.
+    CloseMenu,
+    /// Move the open issue to one of its states, by name.
+    SetState(String),
     /// Read the list again.
     Refresh,
     /// Empty the search.
@@ -60,6 +92,12 @@ pub enum IssueAction {
 pub struct IssuesPanel {
     /// The state listed.
     pub state: IssueStateFilter,
+    /// Which issues come first.
+    pub sort: IssueSort,
+    /// The projects whose issues are left out.
+    pub hidden_projects: Vec<String>,
+    /// The open menu.
+    pub menu: Option<IssueMenu>,
     /// The search over the loaded rows.
     pub search: TextEdit,
     /// The last listing that arrived.
@@ -86,6 +124,10 @@ pub struct IssuesPanel {
     pub comment_error: Option<String>,
     /// Where posted comments land.
     pub comment_feed: Feed<()>,
+    /// Why the last state change did not land.
+    pub state_error: Option<String>,
+    /// Where state changes land.
+    pub state_feed: Feed<()>,
 }
 
 fn comment_field(model: &mut IssuesPanel) -> &mut TextEdit {
@@ -97,6 +139,8 @@ impl IssuesPanel {
     pub fn request(&mut self, wake: Option<Wake>) -> UtilityRequest {
         UtilityRequest::Issues {
             state: self.state,
+            sort: self.sort,
+            hidden_projects: self.hidden_projects.clone(),
             ticket: self.feed.ask(wake),
         }
     }
@@ -121,6 +165,51 @@ impl IssuesPanel {
             body: self.comment.text.trim().to_owned(),
             ticket: self.comment_feed.ask(wake),
         })
+    }
+
+    /// Asks to move the open issue to `state`, when it can move there and no move is on its way.
+    pub fn set_state_request(&self, state: &str, wake: Option<Wake>) -> Option<UtilityRequest> {
+        let detail = self.detail.as_ref()?;
+        let known = detail
+            .other_states()
+            .iter()
+            .any(|option| option.name == state);
+        if !known || self.state_feed.is_pending() {
+            return None;
+        }
+        Some(UtilityRequest::IssueSetState {
+            issue: IssueRef::of(self.selected.as_ref()?),
+            state: state.to_owned(),
+            ticket: self.state_feed.ask(wake),
+        })
+    }
+
+    /// Takes the answer to a state change: `Some(true)` once it landed.
+    fn take_state(&mut self) -> Option<bool> {
+        let moved = match self.state_feed.take()? {
+            Fetched::Ready(()) => {
+                self.state_error = None;
+                true
+            }
+            Fetched::Unsupported => {
+                self.state_error = Some(
+                    "Update this environment's T3 Code server to change issue states here.".into(),
+                );
+                false
+            }
+            Fetched::Failed(error) => {
+                self.state_error = Some(error);
+                false
+            }
+        };
+        Some(moved)
+    }
+
+    /// The filters that narrow the list from its defaults (`IssueFiltersMenu`'s count).
+    #[must_use]
+    pub fn filter_count(&self) -> usize {
+        usize::from(self.state != IssueStateFilter::Open)
+            + usize::from(!self.hidden_projects.is_empty())
     }
 
     /// Takes a listing that landed; whether one did.
@@ -205,13 +294,16 @@ impl IssuesPanel {
             && !self.comment_feed.is_pending()
     }
 
-    /// The loaded rows the search finds: key, title, scope, author or label.
+    /// The loaded rows of the projects shown that the search finds (key, title, scope, author or
+    /// label), in the chosen order.
     #[must_use]
     pub fn visible(&self) -> Vec<&IssueEntry> {
         let needle = parts::query(&self.search);
-        self.list
+        let mut rows: Vec<&IssueEntry> = self
+            .list
             .iter()
             .flat_map(|list| &list.entries)
+            .filter(|entry| !self.hidden_projects.contains(&entry.project_id))
             .filter(|entry| {
                 let login = entry
                     .author
@@ -225,7 +317,11 @@ impl IssuesPanel {
                     .iter()
                     .any(|label| parts::matches(&needle, &[&label.name]))
             })
-            .collect()
+            .collect();
+        if self.sort == IssueSort::Created {
+            rows.sort_by_key(|entry| std::cmp::Reverse(entry.created_at.or(entry.updated_at)));
+        }
+        rows
     }
 
     /// Applies what the view handles itself; whether the host has work to do.
@@ -238,6 +334,44 @@ impl IssuesPanel {
                 self.state = *state;
                 self.list = None;
                 self.error = None;
+                true
+            }
+            IssueAction::Sort(sort) => {
+                if *sort == self.sort {
+                    return false;
+                }
+                self.sort = *sort;
+                true
+            }
+            IssueAction::ToggleProject(project_id) => {
+                if let Some(at) = self.hidden_projects.iter().position(|id| id == project_id) {
+                    self.hidden_projects.remove(at);
+                } else {
+                    self.hidden_projects.push(project_id.clone());
+                }
+                true
+            }
+            IssueAction::ShowAllProjects => {
+                if self.hidden_projects.is_empty() {
+                    return false;
+                }
+                self.hidden_projects.clear();
+                true
+            }
+            IssueAction::ToggleMenu(menu) => {
+                self.menu = if self.menu == Some(*menu) {
+                    None
+                } else {
+                    Some(*menu)
+                };
+                false
+            }
+            IssueAction::CloseMenu => {
+                self.menu = None;
+                false
+            }
+            IssueAction::SetState(_) => {
+                self.menu = None;
                 true
             }
             IssueAction::ClearSearch => {
@@ -278,6 +412,10 @@ impl IssuesPanel {
     fn close_detail(&mut self) {
         self.detail = None;
         self.detail_error = None;
+        self.state_error = None;
+        if self.menu == Some(IssueMenu::State) {
+            self.menu = None;
+        }
         self.description_folded = false;
         self.comment = TextEdit::default();
         self.comment_error = None;
@@ -524,7 +662,7 @@ fn compact_row<S: 'static>(
 }
 
 /// The open row's fill: the foreground laid thinly over the page, clear in both appearances.
-fn selection(palette: &Palette) -> Color {
+pub fn selection(palette: &Palette) -> Color {
     palette
         .foreground
         .alpha(if palette.dark { 0.09 } else { 0.06 })
@@ -632,25 +770,232 @@ fn search_field<S: 'static>(
     .build(&palette.kit())
 }
 
-/// The `Open / Closed / All` track.
-fn states<S: 'static>(
+/// `↕ Sort` (`PullRequestCompactFilterMenu outlined`): opens the Sort issues menu.
+fn sort_button<S: 'static>(
     model: &IssuesPanel,
     bind: Bind<S, IssuesPanel, IssueAction>,
     palette: &Palette,
 ) -> El {
-    let mut states = segment_track("issues/state", "Filter by state", palette);
-    for state in IssueStateFilter::ALL {
-        states = states.child(
-            segment(
-                format!("issues/state/{}", state.wire()),
-                state.label(),
-                state == model.state,
+    menu_button(
+        "issues/sort",
+        &format!("Sort issues: {}", model.sort.label()),
+        &icons::ARROW_DOWN_UP,
+        Some("Sort"),
+        0,
+        model.menu == Some(IssueMenu::Sort),
+        palette,
+    )
+    .on_press(bind.send(IssueAction::ToggleMenu(IssueMenu::Sort)))
+}
+
+/// `Filters` (`IssueFiltersMenu`), counting the filters that narrow the list.
+fn filters_button<S: 'static>(
+    model: &IssuesPanel,
+    bind: Bind<S, IssuesPanel, IssueAction>,
+    palette: &Palette,
+) -> El {
+    let open = matches!(model.menu, Some(IssueMenu::Filters(_)));
+    menu_button(
+        "issues/filters",
+        "Filters",
+        &icons::LIST_FILTER,
+        Some("Filters"),
+        model.filter_count(),
+        open,
+        palette,
+    )
+    .on_press(bind.send(IssueAction::ToggleMenu(IssueMenu::Filters(None))))
+}
+
+/// The state filter's glyph (`STATE_TABS`).
+fn state_filter_icon(state: IssueStateFilter) -> &'static Icon {
+    match state {
+        IssueStateFilter::Open => &icons::CIRCLE_DOT,
+        IssueStateFilter::Closed => &icons::CIRCLE_CHECK,
+        IssueStateFilter::All => &icons::LAYERS,
+    }
+}
+
+/// The Sort issues menu (`SORT_OPTIONS`), under its trigger's start.
+fn sort_menu<S: 'static>(
+    model: &IssuesPanel,
+    bind: Bind<S, IssuesPanel, IssueAction>,
+    palette: &Palette,
+) -> El {
+    let items = IssueSort::ALL
+        .into_iter()
+        .map(|sort| {
+            let icon = match sort {
+                IssueSort::Updated => &icons::CLOCK,
+                IssueSort::Created => &icons::CALENDAR_ARROW_DOWN,
+            };
+            menu_item(
+                format!("issues/sort/{}", sort.wire()),
+                sort.label(),
+                Some((icon, palette.muted)),
+                sort == model.sort,
+                false,
                 palette,
             )
-            .on_press(bind.send(IssueAction::Filter(state))),
-        );
+            .on_press(bind.send(IssueAction::Sort(sort)))
+        })
+        .collect();
+    menu_popup(
+        "issues/sort/menu",
+        "issues/sort",
+        "Sort issues",
+        Align::Start,
+        176.0,
+        items,
+        bind.send(IssueAction::CloseMenu),
+        palette,
+    )
+}
+
+/// The Filters menu (`IssueFiltersMenu`): State and Projects, each unfolding its choices in place.
+fn filters_menu<S: 'static>(
+    model: &IssuesPanel,
+    section: Option<FilterSection>,
+    cx: Context<'_>,
+    bind: Bind<S, IssuesPanel, IssueAction>,
+    palette: &Palette,
+) -> El {
+    let state_open = section == Some(FilterSection::State);
+    let mut items = vec![
+        menu_section(
+            "issues/filters/state",
+            state_filter_icon(model.state),
+            "State",
+            model.state.label(),
+            state_open,
+            palette,
+        )
+        .on_press(bind.send(IssueAction::ToggleMenu(IssueMenu::Filters(
+            (!state_open).then_some(FilterSection::State),
+        )))),
+    ];
+    if state_open {
+        items.extend(IssueStateFilter::ALL.into_iter().map(|state| {
+            menu_item(
+                format!("issues/filters/state/{}", state.wire()),
+                state.label(),
+                Some((state_filter_icon(state), palette.muted)),
+                state == model.state,
+                false,
+                palette,
+            )
+            .pl(24.0)
+            .on_press(bind.send(IssueAction::Filter(state)))
+        }));
     }
-    states
+    if !cx.projects.is_empty() || !model.hidden_projects.is_empty() {
+        let projects_open = section == Some(FilterSection::Projects);
+        let value = match model.hidden_projects.len() {
+            0 => "All projects".to_owned(),
+            hidden => format!("{hidden} hidden"),
+        };
+        items.push(
+            menu_section(
+                "issues/filters/projects",
+                &icons::FOLDER_GIT_2,
+                "Projects",
+                &value,
+                projects_open,
+                palette,
+            )
+            .on_press(bind.send(IssueAction::ToggleMenu(IssueMenu::Filters(
+                (!projects_open).then_some(FilterSection::Projects),
+            )))),
+        );
+        if projects_open {
+            items.push(
+                menu_item(
+                    "issues/filters/projects/all".to_owned(),
+                    "Show all",
+                    Some((&icons::LAYERS, palette.muted)),
+                    model.hidden_projects.is_empty(),
+                    true,
+                    palette,
+                )
+                .pl(24.0)
+                .on_press(bind.send(IssueAction::ShowAllProjects)),
+            );
+            items.extend(cx.projects.iter().map(|(id, title)| {
+                menu_item(
+                    format!("issues/filters/projects/{id}"),
+                    title,
+                    Some((&icons::FOLDER, palette.muted)),
+                    !model.hidden_projects.contains(id),
+                    true,
+                    palette,
+                )
+                .pl(24.0)
+                .on_press(bind.send(IssueAction::ToggleProject(id.clone())))
+            }));
+        }
+    }
+    menu_popup(
+        "issues/filters/menu",
+        "issues/filters",
+        "Filters",
+        Align::End,
+        240.0,
+        items,
+        bind.send(IssueAction::CloseMenu),
+        palette,
+    )
+}
+
+/// The open issue's state menu (`stateControl`): every other state it can move to, under the pill.
+fn state_menu<S: 'static>(
+    detail: &IssueDetail,
+    bind: Bind<S, IssuesPanel, IssueAction>,
+    palette: &Palette,
+) -> El {
+    let items = detail
+        .other_states()
+        .into_iter()
+        .map(|state| {
+            let (glyph_icon, ink, name) = state_glyph(state, palette);
+            menu_item(
+                format!("issues/detail/state/{name}"),
+                &name,
+                Some((glyph_icon, ink)),
+                false,
+                false,
+                palette,
+            )
+            .on_press(bind.send(IssueAction::SetState(state.name.clone())))
+        })
+        .collect();
+    menu_popup(
+        "issues/detail/state/menu",
+        "issues/detail/state",
+        "Move to state",
+        Align::End,
+        176.0,
+        items,
+        bind.send(IssueAction::CloseMenu),
+        palette,
+    )
+}
+
+/// The open menu, hung from its trigger.
+fn open_menu<S: 'static>(
+    model: &IssuesPanel,
+    cx: Context<'_>,
+    bind: Bind<S, IssuesPanel, IssueAction>,
+    palette: &Palette,
+) -> Option<El> {
+    match model.menu? {
+        IssueMenu::Sort => Some(sort_menu(model, bind, palette)),
+        IssueMenu::Filters(section) => Some(filters_menu(model, section, cx, bind, palette)),
+        IssueMenu::State => model
+            .detail
+            .as_ref()
+            .filter(|detail| detail.can_set_state())
+            .map(|detail| state_menu(detail, bind, palette)),
+    }
 }
 
 fn refresh_list<S: 'static>(
@@ -685,7 +1030,8 @@ fn toolbar<S: 'static>(
                 .min_w(200.0)
                 .child(search_field(model, bind, palette)),
         )
-        .child(states(model, bind, palette))
+        .child(sort_button(model, bind, palette))
+        .child(filters_button(model, bind, palette))
         .child(refresh_list(model, bind, palette))
 }
 
@@ -782,7 +1128,7 @@ fn list_banners(model: &IssuesPanel, list: &IssueList, palette: &Palette) -> Vec
 
 /// The empty state of a listing without trackers.
 fn no_trackers(cx: Context<'_>, palette: &Palette) -> El {
-    if cx.projects == 0 {
+    if cx.projects.is_empty() {
         empty_state(
             "issues/empty",
             &icons::FOLDER_PLUS,
@@ -810,8 +1156,8 @@ pub fn render<S: 'static>(
     bind: Bind<S, IssuesPanel, IssueAction>,
     palette: &Palette,
 ) -> El {
-    if let Some(entry) = model.selected.as_ref() {
-        return row()
+    let view = match model.selected.as_ref() {
+        Some(entry) => row()
             .key("issues")
             .role("region")
             .label("Issues")
@@ -819,19 +1165,36 @@ pub fn render<S: 'static>(
             .h_full()
             .fill(palette.background)
             .child(list_pane(model, cx, bind, palette))
-            .child(detail_pane(entry, model, cx, bind, palette));
-    }
+            .child(detail_pane(entry, model, cx, bind, palette)),
+        None => page(
+            "issues",
+            "Issues",
+            list_page(model, cx, bind, palette),
+            palette,
+        ),
+    };
+    // Outside the scrolling list, so nothing clips it.
+    view.children(open_menu(model, cx, bind, palette))
+}
+
+/// The full-width list: the toolbar, then each tracker's section or what stands in for them.
+fn list_page<S: 'static>(
+    model: &IssuesPanel,
+    cx: Context<'_>,
+    bind: Bind<S, IssuesPanel, IssueAction>,
+    palette: &Palette,
+) -> Vec<El> {
     let mut content = vec![toolbar(model, bind, palette)];
     let Some(list) = model.list.as_ref() else {
         content.push(placeholder(model, bind, palette));
-        return page("issues", "Issues", content, palette);
+        return content;
     };
     content.extend(list_banners(model, list, palette));
     let rows = model.visible();
     let groups = list.groups(&rows);
     if groups.is_empty() {
         content.push(no_trackers(cx, palette));
-        return page("issues", "Issues", content, palette);
+        return content;
     }
     let searching = !model.search.text.trim().is_empty();
     if searching && rows.is_empty() {
@@ -845,7 +1208,7 @@ pub fn render<S: 'static>(
                 .map(|(index, group)| group_section(index, group, searching, cx, bind, palette)),
         ),
     );
-    page("issues", "Issues", content, palette)
+    content
 }
 
 /// The list beside an open issue: its header with the way back to the full list, the search,
@@ -898,7 +1261,8 @@ fn list_pane<S: 'static>(
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .child(states(model, bind, palette))
+                .child(sort_button(model, bind, palette))
+                .child(filters_button(model, bind, palette))
                 .child(el().grow(1.0).h(1.0))
                 .child(refresh_list(model, bind, palette)),
         );
@@ -977,13 +1341,15 @@ fn compact_rows<S: 'static>(
     rows
 }
 
-/// The status pill (`⊙ Open`): the state glyph and its name in the state's ink on its tint.
-fn state_pill(state: &IssueState, palette: &Palette) -> El {
-    let (glyph_icon, ink, name) = state_glyph(state, palette);
-    row()
-        .key("issues/detail/state")
-        .role("status")
-        .label(format!("State: {name}"))
+/// A detail's status pill (`⊙ Open`): the state glyph and its name in the state's ink on its
+/// tint. With `menu` (whether it is open) it is the state menu's trigger, ending in a chevron.
+pub fn status_pill(
+    key: &str,
+    (glyph_icon, ink, name): (&'static Icon, Color, &str),
+    menu: Option<bool>,
+) -> El {
+    let pill = row()
+        .key(key.to_owned())
         .h(22.0)
         .pl(6.0)
         .pr(8.0)
@@ -992,7 +1358,23 @@ fn state_pill(state: &IssueState, palette: &Palette) -> El {
         .radius(11.0)
         .fill(ink.alpha(0.12))
         .child(glyph(glyph_icon, 14.0, ink))
-        .child(text(name).font(type_::SMALL_MEDIUM).color(ink))
+        .child(text(name.to_owned()).font(type_::SMALL_MEDIUM).color(ink));
+    let Some(open) = menu else {
+        return pill.role("status").label(format!("State: {name}"));
+    };
+    let pill = pill
+        .role("button")
+        .label(format!("Issue state, {name}"))
+        .has_popup(rune::HasPopup::Menu)
+        .expanded(open)
+        .pr(6.0)
+        .hover_fill(ink.alpha(0.2))
+        .child(glyph(&icons::CHEVRON_DOWN, 12.0, fade(ink, 0.8)));
+    crate::view::control_feel(if open {
+        pill.fill(ink.alpha(0.2))
+    } else {
+        pill
+    })
 }
 
 /// The detail's top strip: the key, `owner/repo #946 ↗` out to the tracker, then the state,
@@ -1007,6 +1389,20 @@ fn strip<S: 'static>(
     let detail = model.detail.as_ref();
     let url = detail.map_or(&entry.url, |detail| &detail.url).clone();
     let state = detail.map_or(&entry.state, |detail| &detail.state);
+    let (glyph_icon, state_ink, name) = state_glyph(state, palette);
+    let movable = detail.is_some_and(IssueDetail::can_set_state);
+    let mut pill = status_pill(
+        "issues/detail/state",
+        (glyph_icon, state_ink, &name),
+        movable.then_some(model.menu == Some(IssueMenu::State)),
+    );
+    if movable {
+        pill = parts::when_enabled(
+            pill,
+            !model.state_feed.is_pending(),
+            bind.send(IssueAction::ToggleMenu(IssueMenu::State)),
+        );
+    }
     let tracker = tracker_name(&entry.tracker);
     let link = link_chip(
         "issues/detail/link",
@@ -1035,7 +1431,7 @@ fn strip<S: 'static>(
         )
         .child(link)
         .child(el().grow(1.0).min_w(8.0).h(1.0))
-        .child(state_pill(state, palette))
+        .child(pill)
         .child(thread_action("issues/detail", entry, cx, bind, palette))
         .child(refresh_button(
             "issues/detail/refresh",
@@ -1046,8 +1442,16 @@ fn strip<S: 'static>(
         ))
 }
 
-/// A `Labels` / `Assignees` line: its name in a fixed column, then what it holds or `None`.
-fn meta_row(key: &str, name: &str, items: Vec<El>, palette: &Palette) -> El {
+/// A `Labels` / `Assignees` line (`PullRequestMetaRow`): its name, after `icon` when it has one,
+/// in a `width`-point column, then what it holds or `None`.
+pub fn meta_row(
+    key: &str,
+    icon: Option<&'static Icon>,
+    name: &str,
+    width: f32,
+    items: Vec<El>,
+    palette: &Palette,
+) -> El {
     let mut values = row().grow(1.0).min_w(0.0).gap(4.0).center_y().flex_wrap();
     values = if items.is_empty() {
         values.child(text("None").font(type_::SMALL).color(palette.muted))
@@ -1061,16 +1465,23 @@ fn meta_row(key: &str, name: &str, items: Vec<El>, palette: &Palette) -> El {
         .gap(8.0)
         .center_y()
         .child(
-            text(name.to_owned())
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .w(76.0),
+            row()
+                .w(width)
+                .shrink()
+                .gap(6.0)
+                .center_y()
+                .children(icon.map(|icon| glyph(icon, 14.0, palette.muted)))
+                .child(
+                    text(name.to_owned())
+                        .font(type_::SMALL)
+                        .color(palette.muted),
+                ),
         )
         .child(values)
 }
 
 /// Markdown the way the chat draws it, its fenced code on the code surface.
-fn markdown(body: &str, kit: &Kit, palette: &Palette) -> El {
+pub fn markdown(body: &str, kit: &Kit, palette: &Palette) -> El {
     let style = timeline::markdown_style(kit, palette, palette.foreground.alpha(0.9))
         .code_block(palette.code, palette.border);
     Markdown::new(body.to_owned())
@@ -1090,24 +1501,33 @@ fn section_heading(key: &str, title: &str, palette: &Palette) -> El {
         .color(palette.muted)
 }
 
-fn comment_card(comment: &IssueComment, now_ms: i64, kit: &Kit, palette: &Palette) -> El {
-    let key = format!("issues/detail/comment/{}", comment.id);
-    let mut head = row().w_full().gap(6.0).center_y().child(author(
-        format!("{key}/author"),
-        comment.author.as_ref().map(|author| author.login.as_str()),
-        palette,
-    ));
-    if let Some(at) = comment.created_at {
+/// One comment of a conversation: who wrote it and when, over its Markdown.
+pub fn comment_card(
+    key: String,
+    login: Option<&str>,
+    created_at: Option<i64>,
+    body: &str,
+    now_ms: i64,
+    kit: &Kit,
+    palette: &Palette,
+) -> El {
+    let mut head =
+        row()
+            .w_full()
+            .gap(6.0)
+            .center_y()
+            .child(author(format!("{key}/author"), login, palette));
+    if let Some(at) = created_at {
         head = head.child(
             text(format!("{} ago", age_label(now_ms - at)))
                 .font(type_::SMALL)
                 .color(palette.muted),
         );
     }
-    let body = if comment.body.trim().is_empty() {
+    let body = if body.trim().is_empty() {
         text("No text.").font(type_::SMALL).color(palette.muted)
     } else {
-        markdown(&comment.body, kit, palette)
+        markdown(body, kit, palette)
     };
     col()
         .key(key)
@@ -1169,7 +1589,9 @@ fn people(entry: &IssueEntry, detail: Option<&IssueDetail>, palette: &Palette) -
         .gap(6.0)
         .child(meta_row(
             "issues/detail/labels",
+            None,
             "Labels",
+            76.0,
             labels_of
                 .iter()
                 .enumerate()
@@ -1181,7 +1603,9 @@ fn people(entry: &IssueEntry, detail: Option<&IssueDetail>, palette: &Palette) -
         ))
         .child(meta_row(
             "issues/detail/assignees",
+            None,
             "Assignees",
+            76.0,
             assignees
                 .iter()
                 .enumerate()
@@ -1197,6 +1621,35 @@ fn people(entry: &IssueEntry, detail: Option<&IssueDetail>, palette: &Palette) -
         ))
 }
 
+/// A collapsible section's heading (`PullRequestSection`): its title, then a chevron that turns
+/// as it opens; the caller attaches the press that folds it.
+pub fn fold_heading(key: &str, title: &str, open: bool, palette: &Palette) -> El {
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(title.to_owned())
+        .expanded(open)
+        .gap(6.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .hover_group()
+        .child(
+            text(title.to_owned())
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.muted)
+                .group_color(palette.foreground),
+        )
+        .child(
+            glyph(&icons::CHEVRON_RIGHT, 14.0, fade(palette.muted, 0.6))
+                .rotate(if open {
+                    std::f32::consts::FRAC_PI_2
+                } else {
+                    0.0
+                })
+                .rotate_motion(timeline::FOLD),
+        )
+}
+
 /// The collapsible `Description`, its Markdown under a chevron that turns as it opens.
 fn description<S: 'static>(
     detail: &IssueDetail,
@@ -1205,32 +1658,13 @@ fn description<S: 'static>(
     bind: Bind<S, IssuesPanel, IssueAction>,
     palette: &Palette,
 ) -> El {
-    let toggle = row()
-        .key("issues/detail/description/toggle")
-        .role("button")
-        .label("Description")
-        .expanded(open)
-        .gap(4.0)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .hover_group()
-        .on_press(bind.send(IssueAction::ToggleDescription))
-        .child(
-            glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted)
-                .group_color(palette.foreground)
-                .rotate(if open {
-                    std::f32::consts::FRAC_PI_2
-                } else {
-                    0.0
-                })
-                .rotate_motion(timeline::FOLD),
-        )
-        .child(
-            text("Description")
-                .font(type_::SMALL_MEDIUM)
-                .color(palette.muted)
-                .group_color(palette.foreground),
-        );
+    let toggle = fold_heading(
+        "issues/detail/description/toggle",
+        "Description",
+        open,
+        palette,
+    )
+    .on_press(bind.send(IssueAction::ToggleDescription));
     let section = col()
         .key("issues/detail/description")
         .w_full()
@@ -1284,12 +1718,17 @@ fn comments(detail: &IssueDetail, now_ms: i64, kit: &Kit, palette: &Palette) -> 
             .color(palette.muted),
         );
     }
-    comments.children(
-        detail
-            .comments
-            .iter()
-            .map(|comment| comment_card(comment, now_ms, kit, palette)),
-    )
+    comments.children(detail.comments.iter().map(|comment| {
+        comment_card(
+            format!("issues/detail/comment/{}", comment.id),
+            comment.author.as_ref().map(|author| author.login.as_str()),
+            comment.created_at,
+            &comment.body,
+            now_ms,
+            kit,
+            palette,
+        )
+    }))
 }
 
 /// The detail's body: title, who opened it when, labels and assignees, the description and the
@@ -1340,6 +1779,15 @@ fn detail_body<S: 'static>(
             palette,
         ));
     }
+    if let Some(error) = model.state_error.as_deref() {
+        body = body.child(banner(
+            "issues/detail/state-failed",
+            Tone::Warning,
+            "The state could not be changed",
+            error,
+            palette,
+        ));
+    }
     let kit = palette.kit();
     body.child(description(
         detail,
@@ -1351,44 +1799,63 @@ fn detail_body<S: 'static>(
     .child(comments(detail, now_ms, &kit, palette))
 }
 
-/// The composer docked under the detail: `Leave a comment` and its send arrow, or why no
-/// comment can be left here.
-fn composer<S: 'static>(
-    detail: &IssueDetail,
-    model: &IssuesPanel,
-    bind: Bind<S, IssuesPanel, IssueAction>,
+/// What a detail's docked composer edits and posts.
+pub struct Dock<'a, M, A> {
+    /// The key its parts extend.
+    pub key: &'a str,
+    /// Why no comment can be left here, when none can.
+    pub blocked: Option<&'a str>,
+    /// The comment being written.
+    pub field: &'a TextEdit,
+    /// Where that comment lives in the model.
+    pub edit: fn(&mut M) -> &mut TextEdit,
+    /// What posts it.
+    pub send: A,
+    /// Whether it can be posted now.
+    pub ready: bool,
+    /// Why the last one did not post.
+    pub error: Option<&'a str>,
+}
+
+/// The composer docked under a detail: `Leave a comment` and its send arrow, or why no comment
+/// can be left here.
+pub fn comment_dock<S: 'static, M: 'static, A: Clone + 'static>(
+    dock: Dock<'_, M, A>,
+    bind: Bind<S, M, A>,
     palette: &Palette,
 ) -> El {
-    let dock = col()
-        .key("issues/detail/composer")
+    let key = dock.key;
+    let frame = col()
+        .key(format!("{key}/composer"))
         .w_full()
         .px(16.0)
         .py(12.0)
         .gap(6.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], palette.border);
-    if !detail.can_comment() {
-        return dock.child(
-            text("You cannot comment on this issue from here.")
-                .key("issues/detail/composer/blocked")
+    if let Some(blocked) = dock.blocked {
+        return frame.child(
+            text(blocked.to_owned())
+                .key(format!("{key}/composer/blocked"))
                 .font(type_::SMALL)
                 .color(palette.muted),
         );
     }
     let kit = palette.kit();
-    let field = TextArea::new(&model.comment)
+    let (edit, submit) = (dock.edit, dock.send.clone());
+    let field = TextArea::new(dock.field)
         .placeholder("Leave a comment")
         .label("Leave a comment")
         .plain()
         .width(None)
         .auto_grow(1, 6)
-        .on_edit(move |state: &mut S| comment_field((bind.model)(state)))
+        .on_edit(move |state: &mut S| edit((bind.model)(state)))
         .on_submit(move |state: &mut S, _: &mut Tx| {
-            (bind.dispatch)(state, IssueAction::Comment);
+            (bind.dispatch)(state, submit.clone());
         })
         .build(&kit);
-    let ready = model.can_send_comment();
+    let ready = dock.ready;
     let send = el()
-        .key("issues/detail/composer/send")
+        .key(format!("{key}/composer/send"))
         .role("button")
         .label("Comment")
         .help("Comment".to_owned())
@@ -1410,7 +1877,7 @@ fn composer<S: 'static>(
             },
         ));
     let card = row()
-        .key("issues/detail/composer/card")
+        .key(format!("{key}/composer/card"))
         .w_full()
         .pl(12.0)
         .pr(6.0)
@@ -1421,19 +1888,14 @@ fn composer<S: 'static>(
         .fill(palette.card)
         .border(1.0, palette.border)
         .child(el().grow(1.0).min_w(0.0).py(4.0).child(field))
-        .child(parts::when_enabled(
-            send,
-            ready,
-            bind.send(IssueAction::Comment),
-        ));
-    dock.child(card)
-        .children(model.comment_error.as_deref().map(|error| {
-            text(error.to_owned())
-                .key("issues/detail/composer/error")
-                .font(type_::SMALL)
-                .color(palette.destructive)
-                .wrap()
-        }))
+        .child(parts::when_enabled(send, ready, bind.send(dock.send)));
+    frame.child(card).children(dock.error.map(|error| {
+        text(error.to_owned())
+            .key(format!("{key}/composer/error"))
+            .font(type_::SMALL)
+            .color(palette.destructive)
+            .wrap()
+    }))
 }
 
 /// The open issue: its strip, the scrolling detail, and the composer docked under it.
@@ -1462,19 +1924,27 @@ fn detail_pane<S: 'static>(
                 .scroll_edge_fade(16.0)
                 .child(detail_body(entry, model, cx.now_ms, bind, palette)),
         )
-        .children(
-            model
-                .detail
-                .as_ref()
-                .map(|detail| composer(detail, model, bind, palette)),
-        )
+        .children(model.detail.as_ref().map(|detail| {
+            comment_dock(
+                Dock {
+                    key: "issues/detail",
+                    blocked: (!detail.can_comment())
+                        .then_some("You cannot comment on this issue from here."),
+                    field: &model.comment,
+                    edit: comment_field,
+                    send: IssueAction::Comment,
+                    ready: model.can_send_comment(),
+                    error: model.comment_error.as_deref(),
+                },
+                bind,
+                palette,
+            )
+        }))
 }
 
 /// Reads the listing for the view's state, and the open issue again.
 pub fn load(app: &mut App) {
-    let wake = super::workspace::utility_wake(app);
-    let request = app.issues.request(wake);
-    app.send(UiCommand::Utility(request));
+    load_list(app);
     load_detail(app, false);
 }
 
@@ -1495,7 +1965,30 @@ pub fn take_answers(app: &mut App) -> bool {
     if comment == Some(true) {
         load_detail(app, true);
     }
-    list || detail || comment.is_some()
+    // A moved issue may leave the listed state, so the list is read again with it.
+    let moved = app.issues.take_state();
+    if moved == Some(true) {
+        load_list(app);
+        load_detail(app, true);
+    }
+    list || detail || comment.is_some() || moved.is_some()
+}
+
+fn load_list(app: &mut App) {
+    let wake = super::workspace::utility_wake(app);
+    let request = app.issues.request(wake);
+    app.send(UiCommand::Utility(request));
+}
+
+/// Starts a thread in `project_id` drafted with `prompt`, leaving the view once it opened.
+pub fn start_thread(app: &mut App, project_id: &str, prompt: &str) {
+    // Without a ready provider no thread starts; the notice says so and the list stays.
+    let before = app.ui.selected_thread.clone();
+    app.new_thread_in(project_id);
+    if app.ui.selected_thread != before {
+        app.close_panel();
+        app.draft = TextEdit::new(prompt);
+    }
 }
 
 /// Where the view's actions go.
@@ -1504,10 +1997,16 @@ pub fn dispatch(app: &mut App, action: IssueAction) {
         return;
     }
     match action {
-        IssueAction::Filter(_) | IssueAction::Refresh => {
+        IssueAction::Filter(_)
+        | IssueAction::Sort(_)
+        | IssueAction::ToggleProject(_)
+        | IssueAction::ShowAllProjects
+        | IssueAction::Refresh => load_list(app),
+        IssueAction::SetState(state) => {
             let wake = super::workspace::utility_wake(app);
-            let request = app.issues.request(wake);
-            app.send(UiCommand::Utility(request));
+            if let Some(request) = app.issues.set_state_request(&state, wake) {
+                app.send(UiCommand::Utility(request));
+            }
         }
         IssueAction::Select(_) => load_detail(app, false),
         IssueAction::RefreshDetail => load_detail(app, true),
@@ -1522,14 +2021,12 @@ pub fn dispatch(app: &mut App, action: IssueAction) {
             app.select_thread(&thread_id);
         }
         IssueAction::StartThread { project_id, prompt } => {
-            // Without a ready provider no thread starts; the notice says so and the list stays.
-            let before = app.ui.selected_thread.clone();
-            app.new_thread_in(&project_id);
-            if app.ui.selected_thread != before {
-                app.close_panel();
-                app.draft = TextEdit::new(&prompt);
-            }
+            start_thread(app, &project_id, &prompt);
         }
-        IssueAction::ClearSearch | IssueAction::CloseDetail | IssueAction::ToggleDescription => {}
+        IssueAction::ClearSearch
+        | IssueAction::CloseDetail
+        | IssueAction::ToggleDescription
+        | IssueAction::ToggleMenu(_)
+        | IssueAction::CloseMenu => {}
     }
 }

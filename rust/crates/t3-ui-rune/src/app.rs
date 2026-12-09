@@ -419,7 +419,7 @@ pub enum SelectedToggle {
 /// The character a primary-modifier chord types (⌘ on macOS, Ctrl elsewhere), lowercased.
 /// Rune reports most as `Key::Command`, but a chord can also arrive as `Key::Text` with
 /// `mods.cmd` (Cmd-Space natively, AltGr on Windows), so both forms are read.
-fn command_char(event: &KeyEvent) -> Option<char> {
+pub(crate) fn command_char(event: &KeyEvent) -> Option<char> {
     match &event.key {
         Key::Command(typed) => Some(typed.to_ascii_lowercase()),
         Key::Text(text) if event.mods.cmd => {
@@ -1895,7 +1895,10 @@ impl App {
             // An open thread menu, confirmation or rename takes its own Escape first.
             if self.overlay == Overlay::None && self.panel.is_some() && !self.sidebar_ui.is_active()
             {
-                self.close_panel();
+                // An open Sort, Filters or state menu goes first, the page after it.
+                if !self.close_utility_menu() {
+                    self.close_panel();
+                }
                 return true;
             }
             return false;
@@ -2076,6 +2079,13 @@ impl App {
         self.load_panel(panel);
         crate::view::workspace::load_utility(self, panel);
         self.refresh();
+    }
+
+    /// Closes the Pull requests or Issues view's open menu; whether one was open.
+    fn close_utility_menu(&mut self) -> bool {
+        let issues = self.issues.menu.take().is_some();
+        let pull_requests = std::mem::take(&mut self.pull_requests.sort_open);
+        issues || pull_requests
     }
 
     /// Hides the panel; the thread shows again.
@@ -2722,9 +2732,10 @@ pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
     true
 }
 
-/// `App::on_key_capture`: the shortcuts first, wherever focus is.
-pub fn on_key_capture(app: &mut App, event: &KeyEvent, _: &mut Tx) -> bool {
-    app.shortcut(event)
+/// `App::on_key_capture`: the shortcuts first, wherever focus is; the open Usage view's own
+/// before the window's.
+pub fn on_key_capture(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
+    crate::view::usage_modal::shortcut(app, event, tx.text_focused()) || app.shortcut(event)
 }
 
 /// The window: sidebar, workspace, the details panel and the open overlay.

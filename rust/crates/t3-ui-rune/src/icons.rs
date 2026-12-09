@@ -100,6 +100,46 @@ lucide!(
 );
 lucide!(CHEVRON_DOWN, "chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#);
 lucide!(
+    ARROW_DOWN_UP,
+    "arrow-down-up",
+    r#"<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>"#
+);
+lucide!(
+    TAG,
+    "tag",
+    r#"<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>"#
+);
+lucide!(
+    CALENDAR_ARROW_DOWN,
+    "calendar-arrow-down",
+    r#"<path d="m14 18 4 4 4-4"/><path d="M16 2v4"/><path d="M18 14v8"/><path d="M21 11.354V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.343"/><path d="M3 10h18"/><path d="M8 2v4"/>"#
+);
+lucide!(
+    CALENDAR_ARROW_UP,
+    "calendar-arrow-up",
+    r#"<path d="m14 18 4-4 4 4"/><path d="M16 2v4"/><path d="M18 22v-8"/><path d="M21 11.343V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9"/><path d="M3 10h18"/><path d="M8 2v4"/>"#
+);
+lucide!(
+    MAXIMIZE_2,
+    "maximize-2",
+    r#"<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>"#
+);
+lucide!(
+    MINIMIZE_2,
+    "minimize-2",
+    r#"<path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/>"#
+);
+lucide!(
+    TRENDING_UP,
+    "trending-up",
+    r#"<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>"#
+);
+lucide!(
+    TRENDING_DOWN,
+    "trending-down",
+    r#"<path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/>"#
+);
+lucide!(
     ARROW_UP,
     "arrow-up",
     r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#

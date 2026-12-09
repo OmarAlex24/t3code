@@ -1698,9 +1698,43 @@ fn utility_button(
     }
 }
 
+/// `SidebarUtilityMenu`'s Back on a utility page: the arrow and `Back` across the footer, back to
+/// the chat the page replaced.
+fn back_button(palette: &Palette) -> El {
+    snappy(
+        row()
+            .key("sidebar/footer/back")
+            .role("button")
+            .label("Back")
+            .h(32.0)
+            .px(8.0)
+            .gap(8.0)
+            .center_y()
+            .grow(1.0)
+            .min_w(0.0)
+            .radius(RADIUS)
+            .hover_group()
+            .hover_fill(palette.row_hover)
+            .child(
+                glyph(&icons::ARROW_LEFT, 16.0, icon_ink(palette))
+                    .group_color(palette.sidebar_foreground),
+            )
+            .child(
+                text("Back")
+                    .font(type_::BODY_MEDIUM)
+                    .color(palette.sidebar_muted.alpha(palette.sidebar_muted.a * 0.8))
+                    .group_color(palette.sidebar_foreground)
+                    .truncate()
+                    .min_w(0.0),
+            ),
+    )
+    .on_press(App::close_panel)
+}
+
 /// `SidebarChromeFooter`: Settings, then the Pull requests, Issues and Usage entries this device
 /// left on (`SidebarUtilityMenu`), then Refresh at the end, which retries the connection now and
-/// wears a status dot only while the window is not live.
+/// wears a status dot only while the window is not live. On a utility page (a panel in the
+/// workspace's place) the entries give way to Back.
 fn footer(app: &App, palette: &Palette) -> El {
     let trouble = match &app.vm.connection {
         ConnectionStatus::Live => None,
@@ -1729,24 +1763,27 @@ fn footer(app: &App, palette: &Palette) -> El {
         );
     }
     let device = &app.settings_ui.device;
-    let mut footer = row()
+    let footer = row()
         .key("sidebar/footer")
         .pl(INSET)
         .pr(INSET - EDGE)
         .pt(4.0)
         .pb(INSET)
         .gap(4.0)
-        .center_y()
-        .child(
-            utility_button(
-                "sidebar/settings",
-                "Settings",
-                &icons::SETTINGS,
-                app.overlay == Overlay::Settings,
-                palette,
-            )
-            .on_press(|app: &mut App| app.open_overlay(Overlay::Settings)),
-        );
+        .center_y();
+    if app.panel.is_some() {
+        return footer.child(back_button(palette)).child(refresh);
+    }
+    let mut footer = footer.child(
+        utility_button(
+            "sidebar/settings",
+            "Settings",
+            &icons::SETTINGS,
+            app.overlay == Overlay::Settings,
+            palette,
+        )
+        .on_press(|app: &mut App| app.open_overlay(Overlay::Settings)),
+    );
     if device.nav_pull_requests() {
         footer = footer.child(
             utility_button(
