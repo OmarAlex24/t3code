@@ -7,7 +7,9 @@ pub mod git_panel;
 pub mod inspector;
 pub mod issues_panel;
 pub mod keybindings_panel;
+pub mod links;
 pub mod mcp_panel;
+pub mod minimap;
 pub mod model_picker;
 pub mod onboarding;
 pub mod overlays;
@@ -59,6 +61,14 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         |[w, h]| (w, h),
     );
     app.canvas.set(canvas);
+    let minimap = app
+        .vm
+        .conversation
+        .as_ref()
+        .filter(|_| app.panel.is_none())
+        .map(|conversation| minimap::measure(cx, &conversation.entries))
+        .unwrap_or_default();
+    app.minimap.replace(minimap);
     shell = shell.child(motion::layout_glide(workspace::workspace(
         app,
         &palette,

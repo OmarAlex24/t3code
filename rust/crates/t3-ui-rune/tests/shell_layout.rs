@@ -146,6 +146,17 @@ fn the_shell_lays_out_like_the_web_client() {
     );
     runtime.click("thread/t1");
     settle(&mut runtime);
+    let card = rect(&runtime, "thread-details");
+    let beside = rect(&runtime, "composer");
+    assert!(
+        runtime.presented("thread-details/inline").is_some()
+            && beside[0] + beside[2] <= card[0] - 32.0 + 0.5,
+        "a wide window opens the thread with its details card inline, the lane clear of it: \
+         {beside:?} {card:?}"
+    );
+    runtime.click("header/details");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread-details").is_none());
     let composer = rect(&runtime, "composer");
     assert!(
         composer[2] <= 736.0,
@@ -492,33 +503,38 @@ fn one(commands: &mut mpsc::UnboundedReceiver<UiCommand>) -> UiCommand {
 }
 
 /// The golden projection of `t1`, with a pending command approval and a recorded edit.
+/// A turn item `id` with `fields` over `template`'s common ones.
+fn turn_item(template: &Value, id: &str, ordinal: u64, fields: Value) -> Value {
+    let mut item = serde_json::Map::new();
+    for key in [
+        "threadId",
+        "runId",
+        "nodeId",
+        "providerThreadId",
+        "providerTurnId",
+        "startedAt",
+        "completedAt",
+        "updatedAt",
+    ] {
+        item.insert(key.into(), template[key].clone());
+    }
+    item.insert("id".into(), json!(id));
+    item.insert("ordinal".into(), json!(ordinal));
+    item.insert("parentItemId".into(), Value::Null);
+    item.insert("nativeItemRef".into(), Value::Null);
+    item.insert("title".into(), Value::Null);
+    if let Value::Object(fields) = fields {
+        item.extend(fields);
+    }
+    Value::Object(item)
+}
+
 fn approval_projection() -> t3_contracts::orchestration_v2::OrchestrationV2ThreadProjection {
     let mut projection = sample("OrchestrationV2ThreadProjection", "withTurnItems");
     projection["thread"]["id"] = json!("t1");
     let items = projection["turnItems"].as_array_mut().expect("turn items");
     let template = items.last().cloned().expect("an item");
-    let base = |id: &str, ordinal: u64, fields: Value| {
-        let mut item = serde_json::Map::new();
-        for key in [
-            "threadId",
-            "runId",
-            "nodeId",
-            "providerThreadId",
-            "providerTurnId",
-            "startedAt",
-            "completedAt",
-            "updatedAt",
-        ] {
-            item.insert(key.into(), template[key].clone());
-        }
-        item.insert("id".into(), json!(id));
-        item.insert("ordinal".into(), json!(ordinal));
-        item.insert("parentItemId".into(), Value::Null);
-        item.insert("nativeItemRef".into(), Value::Null);
-        item.insert("title".into(), Value::Null);
-        item.extend(fields.as_object().cloned().unwrap_or_default());
-        Value::Object(item)
-    };
+    let base = |id: &str, ordinal: u64, fields: Value| turn_item(&template, id, ordinal, fields);
     items.push(base(
         "edit-1",
         900,
@@ -538,6 +554,156 @@ fn approval_projection() -> t3_contracts::orchestration_v2::OrchestrationV2Threa
         "createdAt": template["updatedAt"], "resolvedAt": null,
     }]);
     serde_json::from_value(projection).expect("the extended projection decodes")
+}
+
+/// Thread `t1`'s projection holding only `items`: user prompts (`Some` text) and finished
+/// replies, in order.
+fn conversation_projection(
+    items: &[(&str, bool, &str)],
+) -> t3_contracts::orchestration_v2::OrchestrationV2ThreadProjection {
+    let mut projection = sample("OrchestrationV2ThreadProjection", "withTurnItems");
+    projection["thread"]["id"] = json!("t1");
+    let template = projection["turnItems"]
+        .as_array()
+        .and_then(|items| items.last().cloned())
+        .expect("an item");
+    let items: Vec<Value> = items
+        .iter()
+        .zip(1_u64..)
+        .map(|(&(id, user, text), ordinal)| {
+            let fields = if user {
+                json!({"type": "user_message", "status": "completed", "messageId": id,
+                       "createdBy": "system", "creationSource": "web",
+                       "inputIntent": "queued_turn", "text": text, "attachments": []})
+            } else {
+                json!({"type": "assistant_message", "status": "completed", "messageId": id,
+                       "text": text, "streaming": false})
+            };
+            turn_item(&template, id, ordinal, fields)
+        })
+        .collect();
+    projection["turnItems"] = Value::Array(items);
+    projection["runtimeRequests"] = json!([]);
+    serde_json::from_value(projection).expect("the conversation decodes")
+}
+
+/// Four turns, each answered at length, so the timeline scrolls.
+fn four_turns() -> t3_contracts::orchestration_v2::OrchestrationV2ThreadProjection {
+    let long = "A reply that runs on for a while. ".repeat(60);
+    let prompts = ["Question 0", "Question 1", "Question 2", "Question 3"];
+    let ids = [("u0", "a0"), ("u1", "a1"), ("u2", "a2"), ("u3", "a3")];
+    let items: Vec<(&str, bool, &str)> = ids
+        .iter()
+        .zip(prompts)
+        .flat_map(|(&(user, reply), prompt)| [(user, true, prompt), (reply, false, long.as_str())])
+        .collect();
+    conversation_projection(&items)
+}
+
+#[test]
+fn the_turn_minimap_marks_each_prompt_beside_the_column_and_glides_to_the_one_picked() {
+    let store = store();
+    store.update(|state| state.set_projection(four_turns()));
+    let (mut runtime, _) = shell_over(store.clone(), (1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    let strips = (0..8)
+        .filter(|mark| {
+            runtime
+                .presented(&format!("minimap/strip/{mark}"))
+                .is_some()
+        })
+        .count();
+    assert_eq!(strips, 4, "one strip a prompt");
+    let rail = rect(&runtime, "minimap");
+    let prompt = rect(&runtime, "turn/u3/bubble");
+    let reply = rect(&runtime, "turn/a3");
+    assert!(
+        rail[0] + rail[2] <= reply[0].min(prompt[0]),
+        "in the gutter, clear of the column: {rail:?} {reply:?}"
+    );
+    assert!(
+        runtime.presented("minimap/strip/3/seen").is_some()
+            && runtime.presented("minimap/strip/0/seen").is_none(),
+        "the turn in view draws brighter"
+    );
+    let (x, y) = (rail[0] + rail[2] / 2.0, rail[1] + 0.5);
+    runtime.pointer_move(x, y);
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("minimap/preview").is_some()
+            && texts(&runtime).contains(&"Question 0".to_owned()),
+        "hovering the top strip previews the first prompt"
+    );
+    let first = rect(&runtime, "minimap/strip/0");
+    let other = rect(&runtime, "minimap/strip/3");
+    assert!(first[2] > other[2], "the strip under the pointer swells");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("minimap/strip/0/seen").is_some(),
+        "the picked turn glides into view"
+    );
+    let top = rect(&runtime, "turn/u0");
+    let timeline = rect(&runtime, "timeline");
+    assert!(
+        (top[1] - (timeline[1] + 24.0)).abs() < 2.0,
+        "24 points under the timeline's top: {top:?} {timeline:?}"
+    );
+
+    let (mut narrow, _) = shell_over(store, (900.0, 900.0));
+    narrow.click("thread/t1");
+    settle(&mut narrow);
+    assert!(
+        narrow.presented("minimap").is_none(),
+        "no rail where the column leaves no gutter"
+    );
+}
+
+#[test]
+fn a_thread_link_opens_its_thread_and_a_shell_block_runs_in_the_terminal() {
+    let store = store();
+    let config = config_with_editors(&[]);
+    let environment = config.environment.environment_id.to_string();
+    let reply =
+        format!("Continued in t3-thread://v2/{environment}/t2.\n\n```bash\npnpm test\n```\n");
+    store.update(|state| {
+        state.set_config(config);
+        state.set_projection(conversation_projection(&[
+            ("u0", true, "Where did the login work go?"),
+            ("a0", false, &reply),
+        ]));
+    });
+    let (mut runtime, mut commands) = shell_over(store, (1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    assert!(
+        texts(&runtime)
+            .iter()
+            .any(|text| text.contains("Require login for uploads")),
+        "the link reads as the thread's title"
+    );
+
+    runtime.click("code/a0/0/run");
+    settle(&mut runtime);
+    assert!(runtime.state.ui.terminal_open, "the drawer opens");
+    let sent = drain(&mut commands);
+    assert!(
+        sent.contains(&UiCommand::OpenTerminal {
+            thread_id: "t1".into(),
+            cwd: "/w/postplan".into(),
+        }) && sent.contains(&UiCommand::WriteTerminal {
+            thread_id: "t1".into(),
+            data: "pnpm test\r".into(),
+        }),
+        "{sent:?}"
+    );
+
+    runtime.click(&format!("https://app.t3.codes/threads/{environment}/t2"));
+    settle(&mut runtime);
+    assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("t2"));
 }
 
 #[test]
@@ -1149,8 +1315,9 @@ fn config_with_editors(editors: &[&str]) -> t3_contracts::server::ServerConfig {
     serde_json::from_value(config).expect("a server config")
 }
 
-/// A window on thread `t1` with its details card opened from the topbar, over a store whose
-/// server can open Zed and VS Code; the commands the open sent are drained.
+/// A window on thread `t1`, whose details card a 1440-point window opens inline at once
+/// (`DEFAULT_THREAD_PANEL_VISIBILITY`), over a store whose server can open Zed and VS Code; the
+/// commands the open sent are drained.
 fn details_card_shell() -> (
     Runtime<App>,
     mpsc::UnboundedReceiver<UiCommand>,
@@ -1161,15 +1328,11 @@ fn details_card_shell() -> (
     let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
     runtime.click("thread/t1");
     settle(&mut runtime);
-    drain(&mut commands);
-    runtime.click("header/details");
-    settle(&mut runtime);
-    assert_eq!(
-        drain(&mut commands),
-        [UiCommand::RefreshVcs {
-            cwd: "/w/postplan".into()
-        }]
+    assert!(
+        runtime.presented("thread-details/inline").is_some(),
+        "the card starts open without a press"
     );
+    drain(&mut commands);
     (runtime, commands, store)
 }
 
@@ -1226,6 +1389,19 @@ fn the_details_card_toggles_from_the_topbar_and_the_keyboard() {
     runtime.click("header/details");
     settle(&mut runtime);
     assert!(runtime.presented("thread-details").is_none());
+
+    runtime.click("thread/t2");
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread-details/inline").is_some(),
+        "another thread keeps the default: open"
+    );
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread-details").is_none(),
+        "the thread it was closed on remembers"
+    );
 }
 
 #[test]
@@ -1373,11 +1549,12 @@ fn a_focused_shell_keeps_its_control_keys_and_sizes_stay_bounded() {
     runtime.click("terminal/scroll");
     runtime.frame(0.016);
     drain(&mut commands);
+    let details = runtime.state.ui.inspector_open;
     for letter in ['k', 'j', 'i'] {
         press(&mut runtime, Key::Command(letter), ctrl());
     }
     assert_eq!(runtime.state.overlay, Overlay::None);
-    assert!(runtime.state.ui.terminal_open && !runtime.state.ui.inspector_open);
+    assert!(runtime.state.ui.terminal_open && runtime.state.ui.inspector_open == details);
     let typed: Vec<String> = drain(&mut commands)
         .into_iter()
         .filter_map(|command| match command {

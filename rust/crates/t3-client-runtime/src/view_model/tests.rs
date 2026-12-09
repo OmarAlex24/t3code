@@ -521,6 +521,11 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
                "fileName": "src/lib.rs", "additions": 12, "deletions": 3}),
         json!({"id": "x1", "type": "command_execution", "runId": "r1", "status": "completed",
                "input": "false", "exitCode": 1}),
+        json!({"id": "s1", "type": "subagent", "runId": "r1", "status": "completed",
+               "title": "Subagent: /root/fix_ci_job", "driver": "codex",
+               "result": "- Fixed [the job](https://ci.example/1) in `ci.yml`",
+               "progress": "Reading logs", "childThreadId": "child-1",
+               "startedAt": "2026-01-01T00:00:00.000Z", "completedAt": "2026-01-01T00:00:42.000Z"}),
         json!({"id": "a1", "type": "assistant_message", "runId": "r1", "text": "Fixed.", "streaming": false}),
         json!({"id": "n1", "type": "notification", "runId": "r1"}),
         json!({"id": "e1", "type": "error", "runId": "r2", "message": "Rate limited"}),
@@ -536,11 +541,33 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
             | TimelineEntry::WorkedFor { id, .. }
             | TimelineEntry::Notice { id, .. } => id.clone(),
             TimelineEntry::Tool(card) => card.id.clone(),
+            TimelineEntry::Subagent(card) => card.id.clone(),
             TimelineEntry::Approval(card) => card.id.clone(),
             TimelineEntry::UserInput(card) => card.id.clone(),
         })
         .collect();
-    assert_eq!(kinds, vec!["u1", "r1", "c1", "f1", "x1", "a1", "e1", "a2"]);
+    assert_eq!(
+        kinds,
+        vec!["u1", "r1", "c1", "f1", "x1", "s1", "a1", "e1", "a2"]
+    );
+    let TimelineEntry::Subagent(subagent) = &entries[5] else {
+        panic!("a subagent card");
+    };
+    assert_eq!(
+        (
+            subagent.title.as_str(),
+            subagent.state,
+            subagent.detail.as_deref()
+        ),
+        (
+            "Fix Ci Job",
+            SubagentState::Completed,
+            Some("Fixed the job in ci.yml")
+        ),
+        "a settled subagent shows its result as one plain line"
+    );
+    assert_eq!(subagent.elapsed_ms(0), Some(42_000));
+    assert_eq!(subagent.child_thread_id.as_deref(), Some("child-1"));
     assert_eq!(
         entries[1],
         TimelineEntry::WorkedFor {
@@ -563,14 +590,14 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
     };
     assert_eq!(failed.state, ToolState::Failed);
     assert!(matches!(
-        &entries[6],
+        &entries[7],
         TimelineEntry::Notice {
             tone: Tone::Error,
             ..
         }
     ));
     assert!(matches!(
-        &entries[7],
+        &entries[8],
         TimelineEntry::Assistant {
             streaming: true,
             ..

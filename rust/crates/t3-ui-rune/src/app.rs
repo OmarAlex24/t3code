@@ -526,8 +526,14 @@ pub struct App {
     /// The chat canvas's size at the last render, which decides whether the details card fits
     /// inline.
     pub canvas: Cell<(f32, f32)>,
+    /// Where the open thread's user turns sat at the last render, for the turn minimap.
+    pub minimap: std::cell::RefCell<crate::view::minimap::MinimapLayout>,
+    /// The glyphs drawn ahead of chat links, rasterized once per ink.
+    pub link_images: rune::ImageCache,
     /// The details card's open menu.
     pub details_menu: Option<DetailsMenu>,
+    /// The threads whose inline details card was closed this session (`inlineOpen: false`).
+    pub details_closed: HashSet<String>,
 }
 
 impl Default for App {
@@ -560,9 +566,11 @@ impl App {
     /// A window over `store`.
     #[must_use]
     pub fn new(store: StoreHandle, link: Option<Link>, now_ms: i64) -> Self {
+        // The details card starts open where it fits inline (`DEFAULT_THREAD_PANEL_VISIBILITY`).
         let ui = UiState {
             terminal_id: DRAWER_TERMINAL_ID.to_owned(),
             working_open: true,
+            inspector_open: true,
             ..UiState::default()
         };
         let mut cache = ViewModelCache::default();
@@ -631,6 +639,8 @@ impl App {
             local_origin: None,
             mac: cfg!(target_os = "macos"),
             attachments: ComposerAttachments::new(window_waker(link.as_ref())),
+            link_images: rune::ImageCache::new(window_waker(link.as_ref())),
+            details_closed: HashSet::new(),
             link,
             now_ms,
             timeline_ui: crate::view::timeline::TimelineUiState::default(),
@@ -638,6 +648,7 @@ impl App {
             forward_stack: Vec::new(),
             window_width: Cell::new(1440.0),
             canvas: Cell::new((0.0, 0.0)),
+            minimap: std::cell::RefCell::default(),
             details_menu: None,
         }
     }
@@ -781,6 +792,9 @@ impl App {
         for thread_id in failed {
             let previous = self.creating.remove(&thread_id).flatten();
             if self.ui.selected_thread.as_deref() == Some(thread_id.as_str()) {
+                self.ui.inspector_open = previous
+                    .as_ref()
+                    .is_none_or(|previous| !self.details_closed.contains(previous));
                 self.ui.selected_thread = previous;
             }
         }
@@ -925,6 +939,7 @@ impl App {
 
     fn open_thread(&mut self, thread_id: &str) {
         self.ui.selected_thread = Some(thread_id.to_owned());
+        self.ui.inspector_open = !self.details_closed.contains(thread_id);
         self.details_menu = None;
         self.terminal_size = None;
         self.refresh();
@@ -995,6 +1010,13 @@ impl App {
         }
         if self.details_inline() {
             self.ui.inspector_open = !self.ui.inspector_open;
+            if let Some(thread_id) = self.ui.selected_thread.clone() {
+                if self.ui.inspector_open {
+                    self.details_closed.remove(&thread_id);
+                } else {
+                    self.details_closed.insert(thread_id);
+                }
+            }
         } else {
             self.ui.inspector_popover = !self.ui.inspector_popover;
         }
@@ -1044,12 +1066,69 @@ impl App {
     /// it, else the first it can.
     #[must_use]
     pub fn preferred_editor(&self) -> Option<t3_client_runtime::editors::EditorId> {
-        let editors = self.vm.inspector.as_ref()?.editors.as_slice();
+        // The card's model holds them while it shows; a file link can open with it closed.
+        let editors = self.vm.inspector.as_ref().map_or_else(
+            || {
+                self.store.read(|state| {
+                    state
+                        .config()
+                        .map(|config| config.available_editors.clone())
+                        .unwrap_or_default()
+                })
+            },
+            |inspector| inspector.editors.clone(),
+        );
         let saved = self
             .settings_ui
             .device
             .get(LAST_EDITOR, &serde_json::Value::Null);
-        t3_client_runtime::editors::preferred(editors, saved.as_str())
+        t3_client_runtime::editors::preferred(&editors, saved.as_str())
+    }
+
+    /// `MarkdownThreadLink`'s press: opens a thread of this environment; for one this client
+    /// cannot open, says why (`unknownThreadLinkLabel`).
+    pub fn open_thread_link(&mut self, link: &crate::view::links::ThreadLink) {
+        let (here, known) = self.store.read(|state| {
+            let environment = state
+                .config()
+                .map(|config| config.environment.environment_id.to_string());
+            let here = match (&link.environment_id, &environment) {
+                (Some(linked), Some(environment)) => linked == environment,
+                _ => true,
+            };
+            (
+                here,
+                here && state.thread_or_archived(&link.thread_id).is_some(),
+            )
+        });
+        if known {
+            self.select_thread(&link.thread_id);
+            return;
+        }
+        let text = if here {
+            "Thread no longer available"
+        } else {
+            "Thread on another machine"
+        };
+        self.store.update(|state| {
+            state.push_notice(t3_client_runtime::store::NoticeTone::Info, text);
+        });
+    }
+
+    /// `MarkdownFileLink`'s press: opens `path` in the editor Open in uses, or copies it when
+    /// the server can open none.
+    pub fn open_file_link(&mut self, path: &str, tx: &mut Tx) {
+        if let Some(editor) = self.preferred_editor() {
+            self.send(UiCommand::OpenInEditor {
+                cwd: path.to_owned(),
+                editor: t3_client_runtime::editors::wire_id(editor).to_owned(),
+            });
+            return;
+        }
+        tx.copy(path.to_owned());
+        self.store.update(|state| {
+            state.push_notice(t3_client_runtime::store::NoticeTone::Info, "Path copied");
+        });
     }
 
     fn remember_editor(&mut self, editor: t3_client_runtime::editors::EditorId) {
@@ -2436,6 +2515,7 @@ pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
         .take_arrivals()
         .map(|refused| app.refuse_attachments(refused));
     let copied = app.timeline_ui.tick(clock, tx)
+        | crate::view::timeline::tick_clock(app, tx)
         | app.composer_mentions.take_answer()
         | crate::view::workspace::take_utility_answers(app)
         | attached.is_some();

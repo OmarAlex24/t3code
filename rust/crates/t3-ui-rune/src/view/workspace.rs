@@ -19,8 +19,8 @@ use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{Bind, action_button, empty_state};
 use crate::view::{
     ButtonLook, MAC, composer, git_panel, glyph, inspector, issues_panel, keybindings_panel,
-    mcp_panel, mod_key, monogram, onboarding, pull_requests_panel, shortcut_label, terminal,
-    timeline,
+    mcp_panel, minimap, mod_key, monogram, onboarding, pull_requests_panel, shortcut_label,
+    terminal, timeline,
 };
 
 /// What wakes the window once a utility view's read lands.
@@ -463,6 +463,23 @@ pub fn chat_column(child: El, palette: &Palette, end_inset: f32) -> El {
     )
 }
 
+/// How far [`chat_column`]'s column sits from the left of a canvas `width` points wide: the
+/// gutter the turn minimap draws in (`measureTimelineGutter`).
+fn lane_gutter(width: f32, max_chat: f32, end_inset: f32) -> f32 {
+    let right = if end_inset > 0.0 {
+        end_inset
+    } else {
+        LANE_GUTTER
+    };
+    let room = (width - LANE_GUTTER - right).max(0.0);
+    let column = max_chat.min(room);
+    if end_inset > 0.0 {
+        width - end_inset - column
+    } else {
+        LANE_GUTTER + (room - column) / 2.0
+    }
+}
+
 fn timeline_view(
     app: &App,
     conversation: &ConversationModel,
@@ -480,6 +497,7 @@ fn timeline_view(
         return placeholder("Send a message to start this thread.", palette);
     }
     let entries = col()
+        .key(minimap::CONTENT)
         .w_full()
         .gap(18.0)
         .pt(28.0)
@@ -505,6 +523,10 @@ fn timeline_view(
         .grow(1.0)
         .min_h(0.0)
         .child(viewport);
+    let gutter = lane_gutter(app.canvas.get().0, palette.tuning.chat_max_width_pt, lane);
+    if let Some(rail) = minimap::minimap(app, &conversation.entries, gutter, palette) {
+        frame = frame.child(rail);
+    }
     if app.timeline_ui.shows_scroll_to_end() {
         frame = frame.child(scroll_to_end(palette));
     }
@@ -855,6 +877,7 @@ mod tests {
             loaded: true,
             load_error: None,
             worktree: false,
+            working_since: None,
         }
     }
 

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use rune::tok::TextStyle;
 use rune::{
-    Align, Color, Cursor, Curve, Easing, Edge, El, ScrollSpec, TextEdit, Transition, Tx, col, el,
-    row, text,
+    Align, Color, Cursor, Curve, Easing, Edge, El, LinkPaint, ScrollSpec, Span, TextEdit,
+    Transition, Tx, col, el, row, text,
 };
 use rune_kit::{CodeFrame, Kit, Markdown, MarkdownStyle, TextInput};
 use t3_client_runtime::commands::ApprovalDecision;
@@ -16,13 +16,15 @@ use t3_client_runtime::view_model::requests::{
     ApprovalCard, InputQuestion, RequestState, UserInputCard,
 };
 use t3_client_runtime::view_model::{
-    MessageImage, TimelineEntry, Tone, ToolCard, ToolKind, ToolState, card_diff,
+    MessageImage, RowStatus, SubagentCard, SubagentState, TimelineEntry, Tone, ToolCard, ToolKind,
+    ToolState, card_diff, duration_label,
 };
 
 use crate::app::{App, UiCommand};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
+use crate::view::links;
 use crate::view::syntax;
 use crate::view::workspace::pointer;
 use crate::view::{ButtonLook, button, glyph};
@@ -57,6 +59,8 @@ pub struct TimelineUiState {
     scroll_pill: bool,
     /// The row that holds its place while "Load earlier turns" lands older turns above it.
     history_anchor: Option<HistoryAnchor>,
+    /// The user turn under the pointer on the turn minimap.
+    minimap_hover: Option<usize>,
 }
 
 /// The row "Load earlier turns" was pressed above, and what the thread's projection was then.
@@ -99,6 +103,17 @@ impl TimelineUiState {
             self.history_anchor = None;
         }
         changed
+    }
+
+    /// The user turn the pointer is over on the turn minimap.
+    #[must_use]
+    pub fn minimap_hover(&self) -> Option<usize> {
+        self.minimap_hover
+    }
+
+    /// Points the turn minimap at turn `index`, or at none.
+    pub fn set_minimap_hover(&mut self, index: Option<usize>) {
+        self.minimap_hover = index;
     }
 
     /// Whether "Scroll to end" shows.
@@ -338,8 +353,15 @@ fn code_action(
 }
 
 /// `MarkdownCodeBlock`: the language over the code on `--code-background` inside a hairline,
-/// with the web's Wrap and Copy controls at the right of its header.
-fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palette: &Palette) -> El {
+/// with the web's Wrap, Run in terminal (a finished reply's one-line shell command) and Copy
+/// controls at the right of its header.
+fn code_frame(
+    card: El,
+    frame: &CodeFrame<'_>,
+    owner: &str,
+    (copied, runnable): (bool, bool),
+    palette: &Palette,
+) -> El {
     let index = frame.index;
     let block = format!("code/{owner}/{index}");
     let language = frame.language.unwrap_or("text").to_owned();
@@ -373,6 +395,19 @@ fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palett
         app.timeline_ui.mark_copied(&copy_owner, index, tx.clock());
         tx.wake_after(Duration::from_secs_f64(COPIED_FOR));
     });
+    let run = (runnable && !frame.open)
+        .then(|| runnable_command(frame.language.unwrap_or_default(), frame.source))
+        .flatten()
+        .map(|command| {
+            code_action(
+                format!("{block}/run"),
+                "Run in terminal",
+                &icons::PLAY,
+                false,
+                palette,
+            )
+            .on_press(move |app: &mut App| app.run_project_script(&command))
+        });
     // Inset by the hairline so a block scrolling sideways never paints over it.
     col()
         .key(block.clone())
@@ -399,10 +434,54 @@ fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palett
                         .gap(2.0)
                         .center_y()
                         .child(wrap)
+                        .children(run)
                         .child(copy),
                 ),
         )
         .child(card)
+}
+
+/// `MarkdownCodeBlock`'s `canRun`: a shell block's one-line command, trimmed, unless it
+/// continues past its line or holds a control or invisible format character, which would make
+/// what the terminal receives differ from what the block shows.
+fn runnable_command(language: &str, source: &str) -> Option<String> {
+    if !is_shell(language) {
+        return None;
+    }
+    let body = source.strip_suffix('\n').unwrap_or(source);
+    if body.chars().any(|c| c.is_control() || is_format_char(c)) {
+        return None;
+    }
+    let command = body.trim();
+    (!command.is_empty() && !command.ends_with('\\')).then(|| command.to_owned())
+}
+
+/// Unicode's `Cf` (format) characters: bidi controls, zero-width marks and the like.
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
 }
 
 /// The languages `MarkdownCodeBlock` draws the shell file glyph for instead of their name.
@@ -443,11 +522,13 @@ fn language_mark(block: &str, language: String, palette: &Palette) -> El {
         .child(glyph(&SHELL_PROMPT, 14.0, palette.success))
 }
 
-/// Whose words a Markdown body holds: the agent's reply, or the user's prompt in its bubble
-/// (`user-message-markdown`: typed line breaks kept, inline code tinted with the bubble's ink).
+/// Whose words a Markdown body holds: the agent's reply (whose shell blocks run in the
+/// terminal), its thought, or the user's prompt in its bubble (`user-message-markdown`: typed
+/// line breaks kept, inline code tinted with the bubble's ink).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Voice {
-    Agent,
+    Reply,
+    Thought,
     User,
 }
 
@@ -466,6 +547,7 @@ fn chat_markdown(
 ) -> El {
     let ui = &app.timeline_ui;
     let copied = ui.copied_in(owner);
+    let runnable = voice == Voice::Reply && !streaming;
     let unwrapped = ui.unwrapped_in(owner);
     let scrolling = unwrapped.clone();
     let frame_palette = *palette;
@@ -474,7 +556,24 @@ fn chat_markdown(
     if voice == Voice::User {
         style = style.inline_code_bg(ink.alpha(0.1)).inline_code_text(ink);
     }
-    Markdown::new(body.to_owned())
+    let linked = body.contains("://") || body.contains("](/") || body.contains("www.");
+    let body = if linked {
+        style = style.link_icons(14.0, 2.8);
+        let environment = environment_id(app);
+        links::normalize_thread_links(body, &environment, &|link| {
+            thread_title(app, link, &environment)
+        })
+        .into_owned()
+    } else {
+        body.to_owned()
+    };
+    let markdown = Markdown::new(body);
+    let markdown = if linked {
+        wire_links(app, markdown, palette)
+    } else {
+        markdown
+    };
+    markdown
         .streaming(streaming)
         .hard_breaks(voice == Voice::User)
         .selectable(true)
@@ -490,12 +589,113 @@ fn chat_markdown(
                 card,
                 frame,
                 &frame_owner,
-                copied == Some(frame.index),
+                (copied == Some(frame.index), runnable),
                 &frame_palette,
             )
         })
-        .code_frame_key((palette_key(palette), copied))
+        .code_frame_key((palette_key(palette), copied, runnable))
         .build(kit)
+}
+
+/// This client's environment (`""` before the server said).
+fn environment_id(app: &App) -> String {
+    app.store
+        .read(|state| {
+            state
+                .config()
+                .map(|config| config.environment.environment_id.to_string())
+        })
+        .unwrap_or_default()
+}
+
+/// The current title of the thread `link` names, when it is one of this environment's.
+fn thread_title(app: &App, link: &links::ThreadLink, environment: &str) -> Option<String> {
+    let here = link
+        .environment_id
+        .as_deref()
+        .is_none_or(|linked| environment.is_empty() || linked == environment);
+    here.then(|| {
+        app.store.read(|state| {
+            state
+                .thread_or_archived(&link.thread_id)
+                .map(|thread| thread.title.trim().to_owned())
+                .filter(|title| !title.is_empty())
+        })
+    })
+    .flatten()
+}
+
+/// `ChatMarkdown`'s anchors on `markdown`: thread and file links in their chips' ink and
+/// weight, a thread's project favicon (or Lucide `messages-square`) before it, and presses that
+/// open the thread, the file or the page.
+fn wire_links(app: &App, markdown: Markdown, palette: &Palette) -> Markdown {
+    let (thread_ink, file_ink) = (links::thread_ink(palette), links::file_ink(palette));
+    let glyph = app.link_images.svg(
+        thread_glyph_svg(thread_ink).into_bytes(),
+        14.0,
+        crate::favicons::DECODE_SCALE,
+    );
+    let (store, favicons) = (app.store.clone(), app.favicons.clone());
+    let help_store = app.store.clone();
+    markdown
+        .link_style(move |url| {
+            let ink = if links::parse_thread_link(url).is_some() {
+                thread_ink
+            } else if links::file_link_path(url).is_some() {
+                file_ink
+            } else {
+                return None;
+            };
+            let resting = Span {
+                color: Some(ink),
+                weight: Some(500.0),
+                underline: Some(Color::TRANSPARENT),
+                ..Span::default()
+            };
+            Some((resting, LinkPaint::new().underline(ink)))
+        })
+        .link_favicon(move |url| {
+            let link = links::parse_thread_link(url)?;
+            let root = store.read(|state| {
+                let thread = state.thread_or_archived(&link.thread_id)?;
+                state
+                    .project(thread.project_id.as_ref())
+                    .map(|project| project.workspace_root.to_string())
+            });
+            let favicon = root.and_then(|root| favicons.as_ref()?.image(&root));
+            Some(favicon.as_ref().unwrap_or(&glyph).pixels().clone())
+        })
+        .link_help(move |url| {
+            if let Some(link) = links::parse_thread_link(url) {
+                return help_store.read(|state| {
+                    state
+                        .thread_or_archived(&link.thread_id)
+                        .map(|thread| format!("Thread, {}", thread.title.trim()))
+                });
+            }
+            links::file_link_path(url)
+        })
+        .on_link_tx(|app: &mut App, url: &str, tx: &mut Tx| open_link(app, url, tx))
+}
+
+/// Lucide `messages-square` stroked in `ink`, for Rune to rasterize ahead of a thread link.
+fn thread_glyph_svg(ink: Color) -> String {
+    let body = icons::MESSAGES_SQUARE
+        .body
+        .replace("currentColor", &ink.hex());
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{body}</svg>"#)
+}
+
+/// A press on a chat link: a thread link opens the thread, a file link the file, and a web
+/// link the browser.
+fn open_link(app: &mut App, url: &str, tx: &mut Tx) {
+    if let Some(link) = links::parse_thread_link(url) {
+        app.open_thread_link(&link);
+    } else if let Some(path) = links::file_link_path(url) {
+        app.open_file_link(&path, tx);
+    } else {
+        crate::view::pull_requests_panel::open_link::<App>(url.to_owned())(app, tx);
+    }
 }
 
 /// The user's turn: `max-w-[80%] rounded-2xl bg-message p-3`, right-aligned, its Markdown
@@ -656,11 +856,13 @@ fn fold_body(body: El) -> El {
     .transition_motion(FOLD, FOLD)
 }
 
+/// A reply (`AssistantTimelineRow`); `meta` puts the turn's footer under it, shown while the
+/// pointer is over the reply as on the web (`group-hover/assistant`).
 fn assistant_turn(
     app: &App,
     id: &str,
     body: &str,
-    (streaming, at): (bool, Option<i64>),
+    (streaming, at, meta): (bool, Option<i64>, bool),
     kit: &Kit,
     palette: &Palette,
 ) -> El {
@@ -674,20 +876,29 @@ fn assistant_turn(
             id,
             body,
             streaming,
-            Voice::Agent,
+            Voice::Reply,
             palette.foreground.alpha(0.9),
             kit,
             palette,
         )
     };
-    let turn = col().key(format!("turn/{id}")).w_full().child(reply);
-    if streaming || body.trim().is_empty() {
+    let turn = col()
+        .key(format!("turn/{id}"))
+        .w_full()
+        .hover_group()
+        .child(reply);
+    if !meta || streaming || body.trim().is_empty() {
         return turn;
     }
-    turn.child(reply_meta(app, id, body, at, palette))
+    turn.child(
+        reply_meta(app, id, body, at, palette)
+            .mt(6.0)
+            .group_opacity(0.0, 1.0),
+    )
 }
 
-/// `AssistantMessageMeta` under a finished reply: Copy, then when it last changed.
+/// `AssistantMessageMeta` under a turn's final reply: Copy, then when it last changed. Fork
+/// waits on a `thread.fork` command this client does not send yet.
 fn reply_meta(app: &App, id: &str, body: &str, at: Option<i64>, palette: &Palette) -> El {
     let owner = format!("{id}/message");
     let copied = app.timeline_ui.copied_in(&owner).is_some();
@@ -706,7 +917,6 @@ fn reply_meta(app: &App, id: &str, body: &str, at: Option<i64>, palette: &Palett
     });
     row()
         .key(format!("turn/{id}/meta"))
-        .mt(2.0)
         .gap(8.0)
         .center_y()
         .child(copy)
@@ -747,6 +957,192 @@ pub fn clock_label(at_ms: i64, now_ms: i64, offset: Option<i32>) -> String {
     } else {
         format!("{}/{}/{} {time}", at.month, at.day, at.year)
     }
+}
+
+/// `formatWorkingTimerNow`: whole seconds under a minute, then the duration's own words.
+fn working_timer(elapsed_ms: i64) -> String {
+    let seconds = elapsed_ms.max(0) / 1_000;
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else {
+        duration_label(seconds * 1_000)
+    }
+}
+
+/// `WorkingTimelineRow` at the head of the running turn: "Working for 7s", ticking, on the
+/// "Worked for …" row's hairline (`border-b border-border/60 pb-2 pt-1`).
+fn working_row(since: Option<i64>, now_ms: i64, palette: &Palette) -> El {
+    let label = since.map_or_else(
+        || "Working...".to_owned(),
+        |since| format!("Working for {}", working_timer(now_ms - since)),
+    );
+    col()
+        .key("timeline/working")
+        .w_full()
+        .pt(4.0)
+        .pb(8.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], palette.hairline(0.6))
+        .child(
+            row().h(24.0).px(4.0).center_y().child(
+                text(label)
+                    .key("timeline/working/label")
+                    .role("status")
+                    .font(PROSE)
+                    .color(palette.muted)
+                    .font_features([(*b"tnum", 1)]),
+            ),
+        )
+}
+
+/// `AgentElapsed`'s `formatElapsedSeconds`: `42s`, `3m 07s`, then `1h 05m`.
+fn agent_elapsed(elapsed_ms: i64) -> String {
+    let seconds = elapsed_ms.max(0) / 1_000;
+    let minutes = seconds / 60;
+    if minutes == 0 {
+        return format!("{seconds}s");
+    }
+    let hours = minutes / 60;
+    if hours == 0 {
+        return format!("{minutes}m {:02}s", seconds % 60);
+    }
+    format!("{hours}h {:02}m", minutes % 60)
+}
+
+/// `STATUS_VISUALS`' dot.
+fn subagent_dot(state: SubagentState, palette: &Palette) -> Color {
+    match state {
+        SubagentState::Queued | SubagentState::Running | SubagentState::Waiting => palette.info,
+        SubagentState::Idle => palette.muted.alpha(0.5),
+        SubagentState::Completed => palette.success,
+        SubagentState::Failed => palette.destructive,
+        SubagentState::Stopped => palette.muted.alpha(0.6),
+    }
+}
+
+/// `SubagentTimelineLink`: the agent's avatar with its status dot, its title over its result or
+/// progress, the status, how long it ran, and a chevron when its thread opens here.
+fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
+    let id = &card.id;
+    let failed = card.state == SubagentState::Failed;
+    let tone = if failed {
+        palette.destructive
+    } else {
+        palette.muted
+    };
+    let avatar = el()
+        .key(format!("turn/{id}/avatar"))
+        .size(24.0, 24.0)
+        .radius(12.0)
+        .center()
+        .fill(palette.surface_muted)
+        .border(1.0, palette.hairline(0.7))
+        .child(if card.driver.is_empty() {
+            glyph(&icons::BOT, 14.0, palette.muted)
+        } else {
+            crate::provider_icons::provider_glyph(&card.driver, 14.0, palette.foreground)
+        })
+        .child(
+            el().key(format!("turn/{id}/dot"))
+                .pin(None, None, Some(-1.0), Some(-1.0))
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(subagent_dot(card.state, palette))
+                .border(2.0, palette.background),
+        );
+    let detail = card.detail.clone();
+    let lines = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .child(
+            text(card.title.clone())
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.foreground)
+                .truncate()
+                .w_full(),
+        )
+        .child(
+            text(
+                detail
+                    .clone()
+                    .unwrap_or_else(|| card.state.label().to_owned()),
+            )
+            .font(TextStyle::new(11.0, 400.0).lh(17.875))
+            .color(tone)
+            .truncate()
+            .w_full(),
+        );
+    let open = card.child_thread_id.clone().filter(|child| {
+        app.store
+            .read(|state| state.thread_or_archived(child).is_some())
+    });
+    let mut line = row()
+        .key(format!("turn/{id}"))
+        .w_full()
+        .min_w(0.0)
+        .px(8.0)
+        .py(6.0)
+        .gap(10.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .child(avatar)
+        .child(lines);
+    if detail.is_some() && card.state != SubagentState::Completed {
+        line = line.child(
+            text(card.state.label())
+                .font(type_::SMALL)
+                .color(tone)
+                .shrink(),
+        );
+    }
+    line = line.children(card.elapsed_ms(app.now_ms).map(|elapsed| {
+        text(agent_elapsed(elapsed))
+            .key(format!("turn/{id}/elapsed"))
+            .font(type_::SMALL)
+            .color(palette.muted)
+            .font_features([(*b"tnum", 1)])
+    }));
+    let Some(child) = open else {
+        return line.label(card.state.label());
+    };
+    line = line.child(
+        glyph(
+            &icons::CHEVRON_RIGHT,
+            14.0,
+            palette.muted.alpha(palette.muted.a * 0.6),
+        )
+        .group_color(palette.foreground),
+    );
+    pointer(
+        line.role("button")
+            .label(format!("Open {}", card.title))
+            .help(card.state.label().to_owned())
+            .hover_group()
+            .hover_fill(palette.accent.alpha(palette.accent.a * 0.2))
+            .on_press(move |app: &mut App| app.select_thread(&child)),
+    )
+}
+
+/// `AppSpec::poll`'s part while the open thread works or a subagent of it runs: moves the clock
+/// the "Working for" and elapsed labels read once a second. True when the view should redraw.
+pub fn tick_clock(app: &mut App, tx: &mut Tx) -> bool {
+    let live = app.vm.conversation.as_ref().is_some_and(|conversation| {
+        (conversation.status == RowStatus::Working && conversation.working_since.is_some())
+            || conversation.entries.iter().rev().any(|entry| {
+                matches!(entry, TimelineEntry::Subagent(card)
+                    if card.state.active() && card.started_at.is_some())
+            })
+    });
+    if !live {
+        return false;
+    }
+    let now = crate::app::now_ms();
+    let wait = u64::try_from(1_000 - now.rem_euclid(1_000)).unwrap_or(1_000);
+    tx.wake_after(Duration::from_millis(wait));
+    if now.div_euclid(1_000) == app.now_ms.div_euclid(1_000) {
+        return false;
+    }
+    app.now_ms = now;
+    true
 }
 
 /// One work-log line (`WorkLogLine`): a 24-point icon slot, the label and trailing status.
@@ -826,12 +1222,18 @@ pub fn thought_preview(body: &str) -> String {
 }
 
 /// A reasoning item: its first line under the brain glyph, opening onto the whole thought
-/// (`ReasoningTraceContent`), headed "Thought" while open.
-fn reasoning(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> El {
+/// (`ReasoningTraceContent`), headed "Thinking" while open and still `active`, then "Thought".
+fn reasoning(
+    app: &App,
+    id: &str,
+    (body, active): (&str, bool),
+    kit: &Kit,
+    palette: &Palette,
+) -> El {
     let has_detail = !body.trim().is_empty();
     let open = has_detail && app.timeline_ui.is_expanded(id);
     let headline = if open {
-        "Thought".to_owned()
+        if active { "Thinking" } else { "Thought" }.to_owned()
     } else {
         thought_preview(body)
     };
@@ -869,7 +1271,7 @@ fn reasoning(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> E
                     id,
                     body,
                     false,
-                    Voice::Agent,
+                    Voice::Thought,
                     palette.foreground,
                     kit,
                     palette,
@@ -1357,8 +1759,8 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
     shell.child(actions)
 }
 
-/// One timeline entry.
-pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> El {
+/// One timeline entry; `meta` puts the turn's footer under a reply.
+fn entry(app: &App, item: &TimelineEntry, meta: bool, kit: &Kit, palette: &Palette) -> El {
     match item {
         TimelineEntry::User {
             id,
@@ -1373,9 +1775,14 @@ pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> E
             text: body,
             streaming,
             at,
-        } => assistant_turn(app, id, body, (*streaming, *at), kit, palette),
-        TimelineEntry::Reasoning { id, text: body } => reasoning(app, id, body, kit, palette),
+        } => assistant_turn(app, id, body, (*streaming, *at, meta), kit, palette),
+        TimelineEntry::Reasoning {
+            id,
+            text: body,
+            active,
+        } => reasoning(app, id, (body, *active), kit, palette),
         TimelineEntry::Tool(card) => tool_card(app, card, palette),
+        TimelineEntry::Subagent(card) => subagent_row(app, card, palette),
         TimelineEntry::Notice {
             id,
             text: body,
@@ -1417,6 +1824,8 @@ pub fn turn_folds(entries: &[TimelineEntry]) -> Vec<Option<usize>> {
             let folds = match &entries[index] {
                 TimelineEntry::Reasoning { .. } => true,
                 TimelineEntry::Tool(card) => before_reply || card.state == ToolState::Done,
+                // A live subagent stays in sight (`liveSubagentEntryIds`).
+                TimelineEntry::Subagent(card) => before_reply && !card.state.active(),
                 TimelineEntry::Assistant { .. }
                 | TimelineEntry::Notice {
                     tone: Tone::Info, ..
@@ -1435,6 +1844,66 @@ pub fn turn_folds(entries: &[TimelineEntry]) -> Vec<Option<usize>> {
         }
     }
     folded
+}
+
+/// Where each turn's footer sits (`showAssistantMeta`, `attachTrailingToolGroupsToAssistant`):
+/// `(reply, after)` for a turn's final finished reply, `after` being the last tool call or error
+/// of the turn still in sight below it, else the reply itself. The running turn has none.
+fn turn_footers(
+    entries: &[TimelineEntry],
+    folded: &[Option<usize>],
+    working: bool,
+) -> Vec<(usize, usize)> {
+    let mut footers = Vec::new();
+    let mut start = 0;
+    while start < entries.len() {
+        let end = entries[start + 1..]
+            .iter()
+            .position(|item| matches!(item, TimelineEntry::User { .. }))
+            .map_or(entries.len(), |offset| start + 1 + offset);
+        let reply = (start..end)
+            .rev()
+            .find(|&index| matches!(entries[index], TimelineEntry::Assistant { .. }));
+        if !(working && end == entries.len())
+            && let Some(reply) = reply
+            && let TimelineEntry::Assistant {
+                text: body,
+                streaming: false,
+                ..
+            } = &entries[reply]
+            && !body.trim().is_empty()
+        {
+            let after = (reply + 1..end)
+                .rev()
+                .find(|&index| {
+                    folded[index].is_none()
+                        && matches!(
+                            entries[index],
+                            TimelineEntry::Tool(_)
+                                | TimelineEntry::Notice {
+                                    tone: Tone::Error,
+                                    ..
+                                }
+                        )
+                })
+                .unwrap_or(reply);
+            footers.push((reply, after));
+        }
+        start = end;
+    }
+    footers
+}
+
+/// `AssistantMetaTimelineRow`: a turn's footer below the work that followed its final reply,
+/// always shown.
+fn footer_row(app: &App, reply: &TimelineEntry, palette: &Palette) -> Option<El> {
+    let TimelineEntry::Assistant {
+        id, text: body, at, ..
+    } = reply
+    else {
+        return None;
+    };
+    Some(reply_meta(app, id, body, *at, palette).px(4.0))
 }
 
 /// `AppSpec::poll`'s part while "Load earlier turns" runs: each commit that brings the open
@@ -1550,11 +2019,27 @@ fn load_earlier(app: &mut App, thread_id: &str, anchor: Option<String>) {
 /// unbroken run, so it opens and shuts as one.
 pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) -> Vec<El> {
     let folded = turn_folds(entries);
+    let working = app
+        .vm
+        .conversation
+        .as_ref()
+        .filter(|conversation| conversation.status == RowStatus::Working)
+        .map(|conversation| conversation.working_since);
+    let footers = turn_footers(entries, &folded, working.is_some());
+    // The running turn's "Working for" row heads it, under its prompt.
+    let head = entries
+        .iter()
+        .rposition(|item| matches!(item, TimelineEntry::User { .. }));
     let entry_id = |index: usize| match &entries[index] {
         TimelineEntry::WorkedFor { id, .. } => id.as_str(),
         _ => "",
     };
     let mut rows = Vec::new();
+    if let Some(since) = working
+        && head.is_none()
+    {
+        rows.push(working_row(since, app.now_ms, palette));
+    }
     let mut run: Option<(usize, usize, Vec<El>)> = None;
     let close = |rows: &mut Vec<El>, run: &mut Option<(usize, usize, Vec<El>)>| {
         if let Some((fold, start, group)) = run.take() {
@@ -1571,14 +2056,26 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
         if matches!(item, TimelineEntry::WorkedFor { .. }) {
             close(&mut rows, &mut run);
             if folded.contains(&Some(index)) {
-                rows.push(entry(app, item, kit, palette));
+                rows.push(entry(app, item, false, kit, palette));
             }
             continue;
         }
         match folded[index] {
             None => {
                 close(&mut rows, &mut run);
-                rows.push(entry(app, item, kit, palette));
+                let inline = footers.contains(&(index, index));
+                rows.push(entry(app, item, inline, kit, palette));
+                if let Some(&(reply, _)) = footers
+                    .iter()
+                    .find(|&&(reply, after)| after == index && reply != index)
+                {
+                    rows.extend(footer_row(app, &entries[reply], palette));
+                }
+                if let Some(since) = working
+                    && head == Some(index)
+                {
+                    rows.push(working_row(since, app.now_ms, palette));
+                }
             }
             Some(fold) if app.timeline_ui.is_expanded(entry_id(fold)) => {
                 if run.as_ref().is_some_and(|(open, _, _)| *open != fold) {
@@ -1586,7 +2083,7 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
                 }
                 run.get_or_insert_with(|| (fold, index, Vec::new()))
                     .2
-                    .push(entry(app, item, kit, palette));
+                    .push(entry(app, item, false, kit, palette));
             }
             Some(_) => close(&mut rows, &mut run),
         }
@@ -1645,6 +2142,7 @@ mod tests {
             TimelineEntry::Reasoning {
                 id: "think".into(),
                 text: "**Planning** the change\nthen the rest".into(),
+                active: false,
             },
             TimelineEntry::Tool(tool("cmd", ToolState::Done, &["12 passed", "done"])),
             TimelineEntry::Tool(edit),
@@ -1829,6 +2327,7 @@ mod tests {
         entries.push(TimelineEntry::Reasoning {
             id: "after".into(),
             text: "tidy up".into(),
+            active: false,
         });
         let folds = turn_folds(&entries);
         assert_eq!(&folds[6..], [None, None, Some(1)]);
@@ -2075,6 +2574,171 @@ mod tests {
         settle(&mut runtime);
         assert!(runtime.presented("tool/cmd/details").is_none());
         assert!(close(turn(&runtime, "tool/cmd/chevron"), 0.0));
+    }
+
+    fn reply(id: &str, body: &str) -> TimelineEntry {
+        TimelineEntry::Assistant {
+            id: id.into(),
+            text: body.into(),
+            streaming: false,
+            at: None,
+        }
+    }
+
+    fn ask(id: &str) -> TimelineEntry {
+        TimelineEntry::User {
+            id: id.into(),
+            text: format!("Prompt {id}"),
+            images: Vec::new(),
+        }
+    }
+
+    /// Two turns: the first says something, works, then answers; the second answers and then
+    /// fails a command.
+    fn two_turns() -> Vec<TimelineEntry> {
+        vec![
+            ask("ask1"),
+            reply("note1", "Looking at the links first."),
+            TimelineEntry::Tool(tool("cmd1", ToolState::Done, &["ok"])),
+            reply(
+                "final1",
+                "Shortened to 7 days.\n\n```bash\npnpm test\n```\n",
+            ),
+            ask("ask2"),
+            reply("final2", "Ran the suite."),
+            TimelineEntry::Tool(tool("late", ToolState::Failed, &[])),
+        ]
+    }
+
+    fn two_turns_view(app: &App, _: &mut Cx<App>) -> El {
+        timeline_of(app, &two_turns())
+    }
+
+    #[test]
+    fn a_turn_ends_with_one_footer_under_its_final_reply_or_the_work_after_it() {
+        let entries = two_turns();
+        let folds = turn_folds(&entries);
+        assert_eq!(
+            turn_footers(&entries, &folds, false),
+            [(3, 3), (5, 6)],
+            "the first turn's under its final reply, the second's under the failed command"
+        );
+        assert_eq!(
+            turn_footers(&entries, &folds, true),
+            [(3, 3)],
+            "the running turn has none yet"
+        );
+        let runtime = runtime_of(two_turns_view);
+        for (key, shown) in [
+            ("turn/note1/meta", false),
+            ("turn/final1/meta", true),
+            ("turn/final2/meta", true),
+        ] {
+            assert_eq!(runtime.presented(key).is_some(), shown, "{key}");
+        }
+        let failed = rect_of(&runtime, "tool/late");
+        let footer = rect_of(&runtime, "turn/final2/meta");
+        assert!(footer[1] >= failed[1] + failed[3], "{footer:?} {failed:?}");
+    }
+
+    fn rect_of(runtime: &Runtime<App>, key: &str) -> [f32; 4] {
+        runtime
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} is on screen"))
+            .0
+    }
+
+    #[test]
+    fn a_finished_replys_one_line_shell_block_runs_in_the_terminal() {
+        assert_eq!(
+            runnable_command("bash", "pnpm test\n").as_deref(),
+            Some("pnpm test")
+        );
+        for (language, source) in [
+            ("ts", "pnpm test\n"),
+            ("sh", "cd web &&\\\n"),
+            ("sh", "one\ntwo\n"),
+            ("zsh", "echo \u{202e}evil\n"),
+            ("sh", "   \n"),
+        ] {
+            assert_eq!(runnable_command(language, source), None, "{source:?}");
+        }
+        let runtime = runtime_of(two_turns_view);
+        for control in ["wrap", "run", "copy"] {
+            assert!(
+                runtime
+                    .presented(&format!("code/final1/0/{control}"))
+                    .is_some(),
+                "{control}"
+            );
+        }
+        let [wrap, run, copy] = ["wrap", "run", "copy"]
+            .map(|control| rect_of(&runtime, &format!("code/final1/0/{control}")));
+        assert!(wrap[0] < run[0] && run[0] < copy[0], "Wrap, Run, then Copy");
+    }
+
+    #[test]
+    fn the_running_turn_reads_working_for_under_its_prompt() {
+        assert_eq!(working_timer(7_400), "7s");
+        assert_eq!(working_timer(134_000), "2m 14s");
+        assert_eq!(agent_elapsed(42_000), "42s");
+        assert_eq!(agent_elapsed(187_000), "3m 07s");
+        assert_eq!(agent_elapsed(3_900_000), "1h 05m");
+        let mut runtime = runtime_of(two_turns_view);
+        runtime.update(|app, tx| {
+            app.vm.conversation = Some(t3_client_runtime::view_model::ConversationModel {
+                thread_id: "t1".into(),
+                title: "Share links".into(),
+                project_title: "postplan".into(),
+                badge: t3_client_runtime::view_model::ProjectBadge::for_name("postplan"),
+                cwd: None,
+                status: RowStatus::Working,
+                entries: std::sync::Arc::new(two_turns()),
+                loaded: true,
+                load_error: None,
+                worktree: false,
+                working_since: Some(app.now_ms - 7_000),
+            });
+            tx.animated();
+        });
+        settle(&mut runtime);
+        assert!(texts(&runtime).contains(&"Working for 7s".to_owned()));
+        let prompt = rect_of(&runtime, "turn/ask2");
+        let working = rect_of(&runtime, "timeline/working");
+        let answer = rect_of(&runtime, "turn/final2");
+        assert!(prompt[1] < working[1] && working[1] < answer[1]);
+        assert!(runtime.presented("turn/final2/meta").is_none());
+    }
+
+    fn failed_subagent() -> SubagentCard {
+        SubagentCard {
+            id: "sub".into(),
+            title: "Fix CI".into(),
+            driver: "codex".into(),
+            state: SubagentState::Failed,
+            detail: Some("Lint failed in ci.yml".into()),
+            started_at: Some(0),
+            completed_at: Some(42_000),
+            child_thread_id: None,
+        }
+    }
+
+    fn subagent_view(app: &App, _: &mut Cx<App>) -> El {
+        timeline_of(
+            app,
+            &[ask("ask"), TimelineEntry::Subagent(failed_subagent())],
+        )
+    }
+
+    #[test]
+    fn a_subagent_reads_its_title_result_status_and_time() {
+        assert_eq!(failed_subagent().elapsed_ms(1_000_000), Some(42_000));
+        let runtime = runtime_of(subagent_view);
+        let shown = texts(&runtime);
+        for words in ["Fix CI", "Lint failed in ci.yml", "Failed", "42s"] {
+            assert!(shown.contains(&words.to_owned()), "{words}: {shown:?}");
+        }
+        assert!(runtime.presented("turn/sub/dot").is_some());
     }
 
     #[test]

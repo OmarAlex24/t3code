@@ -36,7 +36,7 @@ const MAX_HEAD_BYTES: usize = 64 * 1024;
 /// The tile's side in points.
 pub const TILE: f32 = 16.0;
 /// The device scale icons decode for: 1x to 3x displays stay crisp off its mips.
-const DECODE_SCALE: f32 = 3.0;
+pub const DECODE_SCALE: f32 = 3.0;
 /// The tile's side at [`DECODE_SCALE`], in device pixels.
 const TILE_PIXELS: usize = 48;
 

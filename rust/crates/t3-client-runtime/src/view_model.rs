@@ -417,6 +417,175 @@ pub struct ToolCard {
     pub diff: Option<DiffModel>,
 }
 
+/// A subagent's state (`STATUS_VISUALS` in `V2LifecycleRow.tsx`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubagentState {
+    /// `pending`.
+    Queued,
+    /// `running`.
+    Running,
+    /// `waiting`.
+    Waiting,
+    /// `idle`: finished a turn and can be resumed.
+    Idle,
+    /// `completed`.
+    Completed,
+    /// `failed`.
+    Failed,
+    /// `cancelled` or `interrupted`.
+    Stopped,
+}
+
+impl SubagentState {
+    fn from_wire(status: Option<&str>) -> Self {
+        match status {
+            Some("running") => Self::Running,
+            Some("waiting") => Self::Waiting,
+            Some("idle") => Self::Idle,
+            Some("completed") => Self::Completed,
+            Some("failed") => Self::Failed,
+            Some("cancelled" | "interrupted") => Self::Stopped,
+            _ => Self::Queued,
+        }
+    }
+
+    /// The status line's words.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Queued => "Queued",
+            Self::Running => "Running",
+            Self::Waiting => "Waiting",
+            Self::Idle => "Idle · resumable",
+            Self::Completed => "Completed",
+            Self::Failed => "Failed",
+            Self::Stopped => "Stopped",
+        }
+    }
+
+    /// `isOrchestrationV2WorkActive`: queued, running or waiting.
+    #[must_use]
+    pub fn active(self) -> bool {
+        matches!(self, Self::Queued | Self::Running | Self::Waiting)
+    }
+
+    /// Whether it ended (`SETTLED_SUBAGENT_STATUSES`).
+    #[must_use]
+    pub fn settled(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Stopped)
+    }
+}
+
+/// A subagent the agent started (`SubagentTimelineLink`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubagentCard {
+    /// The turn item id.
+    pub id: String,
+    /// Its title (`formatSubagentDisplayTitle`).
+    pub title: String,
+    /// The provider driver it runs on (`codex`, `claudeAgent`, ...).
+    pub driver: String,
+    /// Its state.
+    pub state: SubagentState,
+    /// The line under the title (`subagentCardDetail` of its result or progress).
+    pub detail: Option<String>,
+    /// When it started, in Unix milliseconds.
+    pub started_at: Option<i64>,
+    /// When it ended, in Unix milliseconds.
+    pub completed_at: Option<i64>,
+    /// The local thread it runs in, which a press opens.
+    pub child_thread_id: Option<String>,
+}
+
+impl SubagentCard {
+    /// `deriveSubagentElapsedMs`: how long it has run (to `now_ms` while active).
+    #[must_use]
+    pub fn elapsed_ms(&self, now_ms: i64) -> Option<i64> {
+        let start = self.started_at?;
+        let end = if self.state.active() {
+            now_ms
+        } else {
+            self.completed_at?
+        };
+        Some((end - start).max(0))
+    }
+}
+
+/// `formatSubagentDisplayTitle`: drops a `Subagent:` prefix and names a `/root/...` path by its
+/// last segment, title-cased.
+#[must_use]
+pub fn subagent_title(title: &str) -> String {
+    let title = title
+        .get(..9)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("subagent:"))
+        .map_or(title, |_| title[9..].trim_start());
+    let Some(path) = title.strip_prefix("/root/") else {
+        return title.to_owned();
+    };
+    let Some(name) = path.trim_end_matches('/').rsplit('/').next() else {
+        return title.to_owned();
+    };
+    let words: Vec<String> = name
+        .split(|c: char| c == '_' || c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect();
+    if words.is_empty() {
+        title.to_owned()
+    } else {
+        words.join(" ")
+    }
+}
+
+/// `subagentCardDetail`: the result or progress as one line, without link targets, backticks
+/// or bullets; `None` for the server's own "Child task ended with status" note.
+#[must_use]
+pub fn subagent_detail(detail: Option<&str>) -> Option<String> {
+    let detail = detail?;
+    if detail
+        .get(..29)
+        .is_some_and(|head| head.eq_ignore_ascii_case("child task ended with status"))
+    {
+        return None;
+    }
+    let mut plain = String::with_capacity(detail.len());
+    let mut rest = detail;
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        let link = after.find("](").and_then(|close| {
+            let target = &after[close + 2..];
+            target.find(')').map(|end| (close, close + 2 + end + 1))
+        });
+        let Some((close, end)) = link else {
+            plain.push_str(&rest[..=open]);
+            rest = after;
+            continue;
+        };
+        plain.push_str(rest[..open].strip_suffix('!').unwrap_or(&rest[..open]));
+        plain.push_str(&after[..close]);
+        rest = &after[end..];
+    }
+    plain.push_str(rest);
+    let lines: Vec<&str> = plain
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim_start_matches([' ', '\t']);
+            trimmed
+                .strip_prefix("- ")
+                .or_else(|| trimmed.strip_prefix("* "))
+                .unwrap_or(line)
+        })
+        .collect();
+    let joined = lines.join(" ").replace('`', "");
+    let compact = joined.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!compact.is_empty()).then_some(compact)
+}
+
 /// A notice's tone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -484,9 +653,13 @@ pub enum TimelineEntry {
         id: String,
         /// The reasoning text.
         text: String,
+        /// Whether the model is still thinking it (`toolLifecycleStatus === "inProgress"`).
+        active: bool,
     },
     /// A tool call.
     Tool(ToolCard),
+    /// A subagent the agent started.
+    Subagent(SubagentCard),
     /// How long a completed run worked ("Worked for 2m 14s").
     WorkedFor {
         /// The run id.
@@ -534,6 +707,9 @@ pub struct ConversationModel {
     pub load_error: Option<String>,
     /// Whether the thread runs in its own worktree.
     pub worktree: bool,
+    /// When the active run started, in Unix milliseconds, while one is working
+    /// (`activeTurnStartedAt`).
+    pub working_since: Option<i64>,
 }
 
 /// The composer dock.
@@ -850,6 +1026,40 @@ fn file_diff(item: &Value) -> Option<DiffModel> {
     (!diff.is_empty()).then_some(diff)
 }
 
+/// A `subagent` turn item: its card shows the result once settled, else its progress.
+fn subagent_card(id: String, item: &Value) -> TimelineEntry {
+    let text = |key: &str| item.get(key).and_then(Value::as_str);
+    let at = |key: &str| {
+        text(key)
+            .and_then(|raw| t3_contracts::DateTimeUtc::parse(raw).ok())
+            .map(t3_contracts::DateTimeUtc::epoch_millis)
+    };
+    let state = SubagentState::from_wire(text("status"));
+    let (result, progress) = (
+        text("result")
+            .map(str::trim)
+            .filter(|text| !text.is_empty()),
+        text("progress")
+            .map(str::trim)
+            .filter(|text| !text.is_empty()),
+    );
+    let detail = if state.settled() {
+        result.or(progress)
+    } else {
+        progress.or(result)
+    };
+    TimelineEntry::Subagent(SubagentCard {
+        id,
+        title: subagent_title(text("title").unwrap_or("Subagent")),
+        driver: text("driver").unwrap_or_default().to_owned(),
+        state,
+        detail: subagent_detail(detail),
+        started_at: at("startedAt"),
+        completed_at: at("completedAt"),
+        child_thread_id: text("childThreadId").map(str::to_owned),
+    })
+}
+
 /// One turn item as a timeline entry, or `None` for items the timeline does not show.
 fn timeline_entry(
     item: &Value,
@@ -876,6 +1086,11 @@ fn timeline_entry(
         "reasoning" => TimelineEntry::Reasoning {
             id,
             text: text_of(item, &["text"])?,
+            active: item.get("streaming").and_then(Value::as_bool) == Some(true)
+                || matches!(
+                    item.get("status").and_then(Value::as_str),
+                    Some("pending" | "running" | "waiting")
+                ),
         },
         "command_execution" => command_card(id, item),
         "file_change" => {
@@ -928,6 +1143,7 @@ fn timeline_entry(
             tone: Tone::Error,
             id,
         },
+        "subagent" => subagent_card(id, item),
         "system_notice" | "proposed_plan" => TimelineEntry::Notice {
             text: text_of(item, &["text", "message", "title", "summary"])?,
             tone: Tone::Info,
@@ -1094,16 +1310,30 @@ fn conversation(
     let project_id = thread.project_id.to_string();
     let project = project_title(store, &project_id);
     let cwd = thread_cwd(store, thread);
+    let status = row_status(thread);
+    // A run the projection has not caught up on reads "Working..." until it does.
+    let working_since = (status == RowStatus::Working)
+        .then(|| {
+            let run_id = thread.active_run_id.as_ref()?;
+            store
+                .projection(&thread_id)?
+                .runs
+                .iter()
+                .find(|run| run.id == *run_id)
+                .map(|run| run.started_at.unwrap_or(run.requested_at).epoch_millis())
+        })
+        .flatten();
     ConversationModel {
         title: thread.title.clone(),
         badge: ProjectBadge::for_name(&project),
         project_title: project,
         cwd,
-        status: row_status(thread),
+        status,
         entries: cache.timeline(store, &thread_id),
         loaded: store.projection(&thread_id).is_some(),
         load_error: store.projection_error(&thread_id).map(str::to_owned),
         worktree: thread.worktree_path.is_some(),
+        working_since,
         thread_id,
     }
 }
