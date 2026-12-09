@@ -654,6 +654,41 @@ lucide!(
     r#"<path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>"#
 );
 lucide!(
+    CIRCLE_DOT_DASHED,
+    "circle-dot-dashed",
+    r#"<path d="M10.1 2.18a9.93 9.93 0 0 1 3.8 0"/><path d="M17.6 3.71a9.95 9.95 0 0 1 2.69 2.7"/><path d="M21.82 10.1a9.93 9.93 0 0 1 0 3.8"/><path d="M20.29 17.6a9.95 9.95 0 0 1-2.7 2.69"/><path d="M13.9 21.82a9.94 9.94 0 0 1-3.8 0"/><path d="M6.4 20.29a9.95 9.95 0 0 1-2.69-2.7"/><path d="M2.18 13.9a9.93 9.93 0 0 1 0-3.8"/><path d="M3.71 6.4a9.95 9.95 0 0 1 2.7-2.69"/><circle cx="12" cy="12" r="1"/>"#
+);
+lucide!(
+    SHIELD_QUESTION,
+    "shield-question-mark",
+    r#"<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>"#
+);
+lucide!(
+    MESSAGE_CIRCLE_QUESTION,
+    "message-circle-question-mark",
+    r#"<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>"#
+);
+lucide!(
+    CIRCLE_ALERT,
+    "circle-alert",
+    r#"<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>"#
+);
+lucide!(
+    LIST_PLUS,
+    "list-plus",
+    r#"<path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>"#
+);
+lucide!(
+    CORNER_UP_RIGHT,
+    "corner-up-right",
+    r#"<path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>"#
+);
+lucide!(
+    LAYERS,
+    "layers",
+    r#"<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>"#
+);
+lucide!(
     BUG,
     "bug",
     r#"<path d="M12 20v-9"/><path d="M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z"/><path d="M14.12 3.88 16 2"/><path d="M21 21a4 4 0 0 0-3.81-4"/><path d="M21 5a4 4 0 0 1-3.55 3.97"/><path d="M22 13h-4"/><path d="M3 21a4 4 0 0 1 3.81-4"/><path d="M3 5a4 4 0 0 0 3.55 3.97"/><path d="M6 13H2"/><path d="m8 2 1.88 1.88"/><path d="M9 7.13V6a3 3 0 1 1 6 0v1.13"/>"#
@@ -705,8 +740,9 @@ mod tests {
 
     use rune::{Icon, ImageCache};
 
-    /// What Nightly's footer, snooze shelf and menu, draft rows and PR / issue states draw.
-    const NIGHTLY: [&Icon; 13] = [
+    /// What Nightly's footer, snooze shelf and menu, draft rows, row statuses, PR / issue
+    /// states and the composer's follow-up actions draw.
+    const NIGHTLY: [&Icon; 20] = [
         &super::CIRCLE_DOT,
         &super::CHART_NO_AXES_COLUMN,
         &super::CIRCLE_ARROW_UP,
@@ -720,6 +756,13 @@ mod tests {
         &super::CIRCLE_X,
         &super::SLIDERS_HORIZONTAL,
         &super::EXTERNAL_LINK,
+        &super::CIRCLE_DOT_DASHED,
+        &super::SHIELD_QUESTION,
+        &super::MESSAGE_CIRCLE_QUESTION,
+        &super::CIRCLE_ALERT,
+        &super::LIST_PLUS,
+        &super::CORNER_UP_RIGHT,
+        &super::LAYERS,
     ];
 
     #[test]

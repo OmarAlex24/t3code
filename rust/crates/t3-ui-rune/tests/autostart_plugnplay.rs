@@ -127,6 +127,7 @@ async fn run_a_turn(client: &T3Client, store: &StoreHandle, workspace: &Path) ->
             "hello from the desktop app",
             &[],
             None,
+            commands::DispatchMode::Auto,
         ))
         .await
         .expect("message.dispatch");
@@ -388,6 +389,7 @@ fn the_window_answers_a_live_approval_through_its_own_server() {
             text: "Run the command".to_owned(),
             model: None,
             images: Vec::new(),
+            mode: commands::DispatchMode::Auto,
         })
         .expect("the bridge takes commands");
 

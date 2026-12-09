@@ -467,6 +467,20 @@ fn retain_repository_identity(
     }
 }
 
+/// A message the server never took: its upload or its dispatch failed. The composer takes it
+/// back so the user's words and images are not lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedSend {
+    /// The thread it was for.
+    pub thread_id: String,
+    /// The text.
+    pub text: String,
+    /// The model the user picked for it.
+    pub model: Option<crate::commands::ModelSelection>,
+    /// The images it carried.
+    pub images: Vec<crate::commands::PendingImageAttachment>,
+}
+
 /// The client's copy of one server's state.
 #[derive(Debug, Default)]
 pub struct ClientStore {
@@ -483,6 +497,7 @@ pub struct ClientStore {
     next_notice: u64,
     failed_responses: Vec<String>,
     failed_thread_creates: Vec<String>,
+    failed_sends: Vec<FailedSend>,
     projection_revisions: HashMap<String, u64>,
     snapshots: u64,
     thread_sequences: HashMap<String, u64>,
@@ -744,6 +759,17 @@ impl ClientStore {
     /// The refused thread creations since the last call; the UI drops their selection.
     pub fn take_failed_thread_creates(&mut self) -> Vec<String> {
         std::mem::take(&mut self.failed_thread_creates)
+    }
+
+    /// Records a message the server never took, for the composer to take back.
+    pub fn fail_send(&mut self, failed: FailedSend) {
+        self.failed_sends.push(failed);
+        self.changed();
+    }
+
+    /// The messages that failed since the last call.
+    pub fn take_failed_sends(&mut self) -> Vec<FailedSend> {
+        std::mem::take(&mut self.failed_sends)
     }
 
     fn archive_thread(&mut self, thread: OrchestrationV2ThreadShell) {

@@ -37,6 +37,7 @@ pub(crate) fn thread_json(id: &str, project_id: &str, title: &str, overrides: &V
         "archivedAt": null,
         "deletedAt": null,
         "pendingRuntimeRequest": null,
+        "blockedOnThreadWait": false,
         "createdAt": "2026-12-07T10:00:00.000Z",
         "updatedAt": "2026-12-07T10:00:00.000Z",
         "modelSelection": { "instanceId": "devReplay", "model": "showcase" },

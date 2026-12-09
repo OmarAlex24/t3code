@@ -35,6 +35,7 @@ fn store() -> ClientStore {
                 "Disk and RAM check",
                 &json!({
                     "status": "completed",
+                    "lastVisitedAt": "2026-12-07T12:00:00.000Z",
                     "latestRunCompletedAt": "2026-12-07T13:00:00.000Z",
                     "updatedAt": "2026-12-07T13:00:00.000Z"
                 }),
@@ -222,6 +223,7 @@ fn sections_store() -> ClientStore {
         { "id": "failed", "status": "failed", "latestRunId": "run",
           "latestRunCompletedAt": "2026-12-07T12:20:00.000Z" },
         { "id": "finished", "status": "completed", "latestRunId": "run",
+          "lastVisitedAt": "2026-12-07T12:59:00.000Z",
           "latestRunCompletedAt": "2026-12-07T13:00:00.000Z" },
         { "id": "planned", "status": "completed", "interactionMode": "plan",
           "hasActionableProposedPlan": true, "latestRunId": "run",
@@ -368,10 +370,11 @@ fn waiting_on_the_user_marks_a_row_and_a_subagents_approval_reaches_its_parent()
     assert!(row("pin-a").is_pinned && row("pin-run").is_pinned);
     assert!(!row("approve").is_pinned);
     assert_eq!(
-        row("finished").meta,
-        "Done",
-        "an unvisited completion reads Done"
+        (row("finished").status, row("finished").meta.as_str()),
+        (RowStatus::Done, "Done"),
+        "a completion after the last visit reads Done"
     );
+
     assert_eq!(row("question").meta, "Input", "a question reads Input");
     assert_eq!(
         (row("refresh").status, row("refresh").meta.as_str()),
@@ -1023,20 +1026,209 @@ fn a_row_carries_its_pull_request_and_its_state() {
     };
     assert_eq!(
         pull("synced"),
-        Some(RowPullRequest {
+        Some(RowPullRequest::Single {
             number: 41,
             state: Some(PullRequestState::Merged)
         }),
         "a dismissed stack member is not the thread's"
     );
     assert_eq!(
+        pull("synced").map(RowPullRequest::text).as_deref(),
+        Some("41")
+    );
+    assert_eq!(
         pull("branch"),
-        Some(RowPullRequest {
+        Some(RowPullRequest::Single {
             number: 7,
             state: None
         })
     );
     assert_eq!(pull("none"), None);
+}
+
+/// A linked pull request as `ThreadPullRequestLink` carries it.
+fn pr_link(
+    number: u64,
+    snapshot: &serde_json::Value,
+    stack: &serde_json::Value,
+) -> serde_json::Value {
+    json!({
+        "host": "github.com", "repository": "pingdotgg/t3code", "number": number,
+        "url": format!("https://github.com/pingdotgg/t3code/pull/{number}"),
+        "source": "created", "linkedAt": "2026-12-07T12:00:00.000Z",
+        "snapshot": snapshot, "stack": stack,
+    })
+}
+
+fn pr_snapshot(state: &str, draft: bool, head: &str, base: &str) -> serde_json::Value {
+    json!({ "state": state, "isDraft": draft, "headBranch": head, "baseBranch": base })
+}
+
+#[test]
+fn several_linked_pull_requests_read_as_plus_n_or_one_stack() {
+    let null = serde_json::Value::Null;
+    let open = |head: &str, base: &str| pr_snapshot("open", false, head, base);
+    let store = store_of(&json!([
+        // Unrelated branches: `+N` in the combined state, open while any is.
+        { "id": "many", "pullRequests": [
+            pr_link(1290, &open("a", "main"), &null),
+            pr_link(1291, &pr_snapshot("merged", false, "b", "main"), &null),
+            pr_link(1292, &pr_snapshot("closed", false, "c", "main"), &null),
+            pr_link(1293, &open("d", "main"), &null),
+            pr_link(1294, &open("e", "main"), &null),
+        ] },
+        // Each branch builds on the one before: one derived stack.
+        { "id": "chain", "pullRequests": [
+            pr_link(10, &pr_snapshot("merged", false, "one", "main"), &null),
+            pr_link(11, &pr_snapshot("merged", false, "two", "one"), &null),
+            pr_link(12, &pr_snapshot("merged", false, "three", "two"), &null),
+        ] },
+        // A native stack the forge reports.
+        { "id": "native", "pullRequests": [
+            pr_link(20, &pr_snapshot("open", true, "x", "main"), &json!({ "id": "s1", "layers": [] })),
+            pr_link(21, &pr_snapshot("open", true, "y", "x"), &json!({ "id": "s1", "layers": [] })),
+        ] },
+        { "id": "landed", "pullRequests": [
+            pr_link(30, &pr_snapshot("merged", false, "p", "main"), &null),
+            pr_link(31, &pr_snapshot("closed", false, "q", "main"), &null),
+        ] },
+    ]));
+    let sidebar = AppViewModel::derive(&store, &UiState::default(), NOW).sidebar;
+    let pull = |id: &str| {
+        sidebar
+            .rows
+            .iter()
+            .find(|row| row.thread_id == id)
+            .and_then(|row| row.pull_request)
+    };
+    assert_eq!(
+        pull("many"),
+        Some(RowPullRequest::Many {
+            count: 5,
+            state: PullRequestState::Open
+        })
+    );
+    assert_eq!(
+        pull("many").map(RowPullRequest::text).as_deref(),
+        Some("+5")
+    );
+    assert_eq!(
+        pull("chain"),
+        Some(RowPullRequest::Stack {
+            layers: 3,
+            state: PullRequestState::Merged
+        })
+    );
+    assert_eq!(
+        pull("chain").map(RowPullRequest::text).as_deref(),
+        Some("3")
+    );
+    assert_eq!(
+        pull("native"),
+        Some(RowPullRequest::Stack {
+            layers: 2,
+            state: PullRequestState::Draft
+        }),
+        "all drafts read as a draft"
+    );
+    assert_eq!(
+        pull("landed"),
+        Some(RowPullRequest::Many {
+            count: 2,
+            state: PullRequestState::Closed
+        }),
+        "merged and closed, none open: closed"
+    );
+}
+
+#[test]
+fn working_and_waiting_rows_count_from_the_run_and_running_subagents_show() {
+    let store = store_of(&json!([
+        { "id": "working", "status": "running", "latestRunId": "r1", "activeRunId": "r1",
+          "activityRunStartedAt": "2026-12-07T13:19:53.000Z", "latestRunCompletedAt": null,
+          "runningSubagentCount": 2 },
+        { "id": "activity", "status": "running", "latestRunId": "r2", "activeRunId": "r2",
+          "latestRunStartedAt": "2026-12-07T13:00:00.000Z", "latestRunCompletedAt": null,
+          "activityRunStartedAt": "2026-12-07T13:16:00.000Z",
+          "pendingBackgroundTasks": [{ "id": "b1", "kind": "command" }] },
+        // A subagent still running parks the finished run: it waits, and counts the subagent.
+        { "id": "waiting", "status": "completed", "latestRunId": "r3",
+          "latestRunCompletedAt": "2026-12-07T13:19:35.000Z",
+          "pendingBackgroundTasks": [
+            { "id": "b2", "kind": "subagent" }, { "id": "b3", "kind": "command" },
+          ] },
+        { "id": "idle" },
+        { "id": "never-visited", "status": "completed", "latestRunId": "r4",
+          "latestRunCompletedAt": "2026-12-07T13:00:00.000Z" },
+    ]));
+    let sidebar = AppViewModel::derive(&store, &UiState::default(), NOW).sidebar;
+    let row = |id: &str| {
+        sidebar
+            .rows
+            .iter()
+            .find(|row| row.thread_id == id)
+            .unwrap_or_else(|| panic!("{id} is listed"))
+    };
+    let shown = |id: &str| {
+        let row = row(id);
+        format!(
+            "{} {}",
+            row.meta,
+            format_working_duration(NOW - row.status_since.expect("a duration"))
+        )
+    };
+    assert_eq!(row("working").status, RowStatus::Working);
+    assert_eq!(shown("working"), "Working 7s");
+    assert_eq!(row("working").running_subagents, 2);
+    assert_eq!(
+        shown("activity"),
+        "Working 4m",
+        "the activity run's start wins"
+    );
+    assert_eq!(
+        row("activity").running_subagents,
+        0,
+        "a command is no subagent"
+    );
+    assert_eq!(row("waiting").status, RowStatus::Waiting);
+    assert_eq!(shown("waiting"), "Waiting 25s");
+    assert_eq!(
+        row("waiting").running_subagents,
+        1,
+        "without a count, the subagents among the background tasks"
+    );
+    assert_eq!(row("idle").status_since, None);
+    assert_eq!(row("idle").running_subagents, 0);
+    assert_eq!(
+        (
+            row("never-visited").status,
+            row("never-visited").meta.as_str()
+        ),
+        (RowStatus::Idle, "20m"),
+        "hasUnseenCompletion: a thread never visited has nothing unseen, so no Done"
+    );
+}
+
+#[test]
+fn working_durations_read_as_nightly_words_them() {
+    assert_eq!(format_working_duration(-5), "0s");
+    assert_eq!(format_working_duration(7_400), "7s");
+    assert_eq!(format_working_duration(25_000), "25s");
+    assert_eq!(format_working_duration(59_999), "59s");
+    assert_eq!(format_working_duration(60_000), "1m");
+    assert_eq!(format_working_duration(4 * 60_000 + 59_000), "4m");
+    assert_eq!(format_working_duration(2 * 3_600_000), "2h 0m");
+    assert_eq!(format_working_duration(2 * 3_600_000 + 5 * 60_000), "2h 5m");
+    assert_eq!(working_duration_shown_ms(7_400), 7_000);
+    assert_eq!(working_duration_shown_ms(4 * 60_000 + 59_000), 240_000);
+    assert_eq!(working_duration_next_change(0, 7_400), 8_000);
+    assert_eq!(working_duration_next_change(0, 59_500), 60_000);
+    assert_eq!(working_duration_next_change(0, 60_000), 120_000);
+    assert_eq!(
+        working_duration_next_change(1_000, 0),
+        2_000,
+        "a start ahead of the clock"
+    );
 }
 
 #[test]

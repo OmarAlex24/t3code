@@ -298,6 +298,12 @@ pub struct SidebarRow {
     pub status: RowStatus,
     /// The status text, or the age when idle ("7m", "2h"); on the Snoozed shelf, when it wakes.
     pub meta: String,
+    /// What a Working or Waiting status counts its live duration from, in Unix milliseconds:
+    /// when the run started working (`resolveWorkingStartedAt`), or when it went idle. `None`
+    /// shows the bare status word.
+    pub status_since: Option<i64>,
+    /// How many subagents run on the thread now (`runningSubagentCount`).
+    pub running_subagents: u32,
     /// Whether this is the open thread.
     pub selected: bool,
     /// Whether the thread is pinned to the top of the list.
@@ -313,17 +319,55 @@ pub struct SidebarRow {
     pub provider_kind: Option<String>,
     /// That provider's instance, for its mark.
     pub provider_instance: Option<String>,
-    /// The thread's pull request, when it has one.
+    /// The thread's pull request badge, when it has one.
     pub pull_request: Option<RowPullRequest>,
 }
 
-/// A row's pull request badge: its number, and its state once the server synced it.
+/// A row's pull request badge (`resolveThreadPullRequestBadgePresentation`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RowPullRequest {
-    /// The number.
-    pub number: u64,
-    /// `None` until a snapshot says.
-    pub state: Option<PullRequestState>,
+pub enum RowPullRequest {
+    /// One pull request: its number, and its state once a snapshot says (`None` until then).
+    Single {
+        /// The number.
+        number: u64,
+        /// Its state.
+        state: Option<PullRequestState>,
+    },
+    /// Several linked pull requests that are not one stack: how many, and their combined state.
+    Many {
+        /// How many are linked.
+        count: usize,
+        /// Draft when all are, else open when any is, merged when all are, else closed.
+        state: PullRequestState,
+    },
+    /// One stack of linked pull requests: its layers, and their combined state.
+    Stack {
+        /// How many layers are linked.
+        layers: usize,
+        /// As for [`RowPullRequest::Many`].
+        state: PullRequestState,
+    },
+}
+
+impl RowPullRequest {
+    /// The badge's text: the number alone, `+N` for several, or a stack's layer count.
+    #[must_use]
+    pub fn text(self) -> String {
+        match self {
+            Self::Single { number, .. } => number.to_string(),
+            Self::Many { count, .. } => format!("+{count}"),
+            Self::Stack { layers, .. } => layers.to_string(),
+        }
+    }
+
+    /// The state its glyph and tone follow.
+    #[must_use]
+    pub fn state(self) -> Option<PullRequestState> {
+        match self {
+            Self::Single { state, .. } => state,
+            Self::Many { state, .. } | Self::Stack { state, .. } => Some(state),
+        }
+    }
 }
 
 /// A pull request's state, as its snapshot reports it.
@@ -725,8 +769,12 @@ pub struct ComposerModel {
     pub runtime_mode: RuntimeMode,
     /// Whether sending is possible (live and a thread is open).
     pub enabled: bool,
-    /// Whether a run is going (the send button becomes stop).
+    /// Whether a run is going: an empty composer offers Stop, a typed one steers or queues.
     pub running: bool,
+    /// The run Stop interrupts (`runId`), while one is active.
+    pub run_id: Option<String>,
+    /// Whether the running turn takes steering (`canSteer`): not once a stop was asked of it.
+    pub can_steer: bool,
 }
 
 /// The terminal drawer.
@@ -886,6 +934,42 @@ pub fn duration_label(millis: i64) -> String {
     }
 }
 
+/// `workingDurationShownMs`: the part of `elapsed_ms` [`format_working_duration`] shows, whole
+/// seconds for the first minute and whole minutes after, so a ticking label redraws only when
+/// this changes.
+#[must_use]
+pub fn working_duration_shown_ms(elapsed_ms: i64) -> i64 {
+    let seconds = elapsed_ms.max(0) / 1_000;
+    (if seconds < 60 {
+        seconds
+    } else {
+        seconds - seconds % 60
+    }) * 1_000
+}
+
+/// `formatWorkingDurationLabel`, beside a row's Working or Waiting: `7s`, `4m`, `2h 5m`.
+#[must_use]
+pub fn format_working_duration(elapsed_ms: i64) -> String {
+    let seconds = elapsed_ms.max(0) / 1_000;
+    if seconds < 60 {
+        return format!("{seconds}s");
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return format!("{minutes}m");
+    }
+    format!("{}h {}m", minutes / 60, minutes % 60)
+}
+
+/// When a row's [`format_working_duration`] label next changes, for a status counted from
+/// `since`: the next whole second in the first minute, then the next whole minute.
+#[must_use]
+pub fn working_duration_next_change(since: i64, now_ms: i64) -> i64 {
+    let elapsed = (now_ms - since).max(0);
+    let step = if elapsed < 59_000 { 1_000 } else { 60_000 };
+    since + (elapsed / step + 1) * step
+}
+
 /// `now`, `7m`, `2h`, `3d`, `5w`.
 #[must_use]
 pub fn age_label(millis: i64) -> String {
@@ -921,9 +1005,10 @@ fn row_status(thread: &OrchestrationV2ThreadShell) -> RowStatus {
                 .last_visited_at
                 .flatten()
                 .map(t3_contracts::DateTimeUtc::epoch_millis);
+            // `hasUnseenCompletion`: finished after the last visit; never visited is not unseen.
             match (completed, visited) {
-                (Some(completed), Some(visited)) if visited >= completed => RowStatus::Idle,
-                _ => RowStatus::Done,
+                (Some(completed), Some(visited)) if completed > visited => RowStatus::Done,
+                _ => RowStatus::Idle,
             }
         }
         _ => RowStatus::Idle,
@@ -1502,6 +1587,11 @@ impl AppViewModel {
                     .unwrap_or(RuntimeMode::FullAccess),
                 enabled: store.connection() == ConnectionStatus::Live && selected.is_some(),
                 running: selected.is_some_and(|thread| row_status(thread) == RowStatus::Working),
+                run_id: selected
+                    .and_then(|thread| thread.active_run_id.as_ref())
+                    .map(ToString::to_string),
+                can_steer: selected
+                    .is_none_or(|thread| thread.latest_run_stop_requested.flatten() != Some(true)),
             },
             conversation,
             inspector,

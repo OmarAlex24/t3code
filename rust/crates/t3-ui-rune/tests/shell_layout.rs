@@ -4,14 +4,16 @@
 use rune::{Chrome, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use serde_json::{Value, json};
 use t3_client_runtime::StoreHandle;
-use t3_client_runtime::commands::{ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse};
+use t3_client_runtime::commands::{
+    ApprovalDecision, DispatchMode, ModelSelection, RuntimeMode, RuntimeResponse,
+};
 use t3_client_runtime::store::{ConnectionStatus, SettingsSave, VcsOutcome};
 use t3_client_runtime::utility_rpc::UtilityRequest;
 use t3_client_runtime::view_model::keybindings::KeybindingRow;
 use t3_client_runtime::wire::{
     ServerSettings, ShellStreamItem, TerminalStreamEvent, VcsStatusSummary,
 };
-use t3_ui_rune::app::{App, GitOp, Link, Overlay, Panel, UiCommand};
+use t3_ui_rune::app::{App, GitOp, Link, Overlay, Panel, StopPhase, UiCommand};
 use t3_ui_rune::bridge::Target;
 use tokio::sync::mpsc;
 
@@ -45,6 +47,8 @@ fn thread(id: &str, title: &str, status: &str) -> Value {
         ("deletedAt", Value::Null),
         // The golden sample has a guest message waiting, which no snooze can hold back.
         ("pendingGuestMessageCount", json!(0)),
+        ("blockedOnThreadWait", json!(false)),
+        ("latestRunStopRequested", json!(false)),
         ("createdAt", json!("2026-12-07T13:00:00.000Z")),
         ("updatedAt", json!("2026-12-07T13:10:00.000Z")),
     ] {
@@ -267,28 +271,204 @@ fn the_sidebar_folds_away_below_the_breakpoint_and_toggles_both_ways() {
     assert!(runtime.presented("header/sidebar").is_some());
 }
 
+fn label_of(runtime: &Runtime<App>, key: &str) -> Option<String> {
+    runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .and_then(|element| element.label)
+}
+
+/// Ends `thread_id`'s run, as the server's shell stream would.
+fn finish_run(runtime: &mut Runtime<App>, thread_id: &str, sequence: u64) {
+    let mut done = thread(thread_id, "Require login for uploads", "completed");
+    done["activeRunId"] = Value::Null;
+    let item = ShellStreamItem::decode(&json!({
+        "kind": "thread.updated", "sequence": sequence, "location": "active", "thread": done,
+    }))
+    .expect("an upsert");
+    runtime
+        .state
+        .store
+        .update(|state| state.apply_shell_item(item));
+    runtime.frame(0.016);
+}
+
 #[test]
-fn stop_interrupts_the_active_run_and_keeps_the_draft() {
+fn a_running_turn_stops_from_an_empty_composer_and_steers_or_queues_a_typed_one() {
     let (mut runtime, mut commands) = shell((1440.0, 900.0));
     runtime.click("thread/t2");
-    runtime.frame(0.016);
-    let _ = commands.try_recv();
-    runtime.state.draft = TextEdit::new("Next: tighten the upload check");
-    runtime.frame(0.016);
+    settle(&mut runtime);
+    drain(&mut commands);
     assert!(runtime.state.vm.composer.running);
-    runtime.click("composer/send");
+    assert!(
+        runtime.presented("composer/send").is_none(),
+        "with nothing typed, Stop stands alone"
+    );
+    let [stop_x, _, stop_w, stop_h] = rect(&runtime, "composer/stop");
+    assert_eq!((stop_w, stop_h), (32.0, 32.0));
+
+    runtime.click("composer/stop");
     runtime.frame(0.016);
     assert_eq!(
-        commands.try_recv().expect("a command"),
+        one(&mut commands),
         UiCommand::Interrupt {
             thread_id: "t2".into(),
             run_id: "run-t2".into(),
         }
     );
-    assert!(commands.try_recv().is_err(), "stop sends nothing else");
+    assert_eq!(runtime.state.stop_phase(), StopPhase::Pending);
     assert_eq!(
-        runtime.state.draft.text, "Next: tighten the upload check",
-        "the draft survives a stop"
+        label_of(&runtime, "composer/stop").as_deref(),
+        Some("Stopping"),
+        "Stop waits on its run, disabled"
+    );
+    runtime.click("composer/stop");
+    runtime.frame(0.016);
+    assert!(
+        drain(&mut commands).is_empty(),
+        "a second press stacks nothing"
+    );
+
+    // Typing while the turn runs: Nightly's default follow-up steers it, and the settling Stop
+    // keeps the right edge.
+    runtime.click("composer/editor");
+    type_text(&mut runtime, "Also check uploads");
+    settle(&mut runtime);
+    assert_eq!(
+        label_of(&runtime, "composer/send").as_deref(),
+        Some("Steer message")
+    );
+    let send = rect(&runtime, "composer/send");
+    assert!(
+        (rect(&runtime, "composer/stop")[0] - stop_x).abs() < 0.5 && send[0] + send[2] < stop_x,
+        "send sits left of the Stop that kept its place"
+    );
+    press(&mut runtime, Key::Enter, Mods::default());
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::Send {
+            thread_id: "t2".into(),
+            text: "Also check uploads".into(),
+            model: None,
+            images: Vec::new(),
+            mode: DispatchMode::Steer,
+        }
+    );
+    assert_eq!(runtime.state.draft.text, "");
+
+    // ⌘/Ctrl+Enter does the other: it queues behind the turn.
+    type_text(&mut runtime, "Then the docs");
+    press(&mut runtime, Key::Enter, ctrl());
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::Send {
+            thread_id: "t2".into(),
+            text: "Then the docs".into(),
+            model: None,
+            images: Vec::new(),
+            mode: DispatchMode::Queue,
+        }
+    );
+
+    // The run ends: the stop lands, and Stop leaves.
+    finish_run(&mut runtime, "t2", 9);
+    settle(&mut runtime);
+    assert!(!runtime.state.vm.composer.running);
+    assert_eq!(runtime.state.stop_phase(), StopPhase::Idle);
+    assert!(runtime.state.stop_request.is_none() && runtime.state.stop_landed_at.is_some());
+    assert!(runtime.presented("composer/stop").is_none());
+    assert_eq!(
+        label_of(&runtime, "composer/send").as_deref(),
+        Some("Submit message")
+    );
+}
+
+#[test]
+fn a_send_the_server_never_took_comes_back_to_the_composer() {
+    let png = {
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        bytes.resize(64, 0);
+        bytes
+    };
+    let image = |name: &str| {
+        t3_client_runtime::commands::PendingImageAttachment::from_bytes(name, png.clone())
+            .expect("a png")
+    };
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("thread/t1");
+    runtime.frame(0.016);
+    drain(&mut commands);
+    runtime.state.draft = TextEdit::new("Ship the share links");
+    runtime.state.attachments.add(image("shot.png"));
+    runtime.frame(0.016);
+    runtime.click("composer/send");
+    runtime.frame(0.016);
+    let UiCommand::Send {
+        thread_id,
+        text,
+        model,
+        images,
+        ..
+    } = one(&mut commands)
+    else {
+        panic!("a send");
+    };
+    assert!(runtime.state.draft.text.is_empty() && runtime.state.attachments.is_empty());
+
+    // The bridge's upload failed: it says so and hands the message back.
+    runtime.state.draft = TextEdit::new("Wait, one more thing");
+    runtime.state.store.update(|state| {
+        state.push_notice(
+            t3_client_runtime::store::NoticeTone::Error,
+            "Could not upload shot.png, so the message was not sent",
+        );
+        state.fail_send(t3_client_runtime::store::FailedSend {
+            thread_id: thread_id.clone(),
+            text: text.clone(),
+            model,
+            images,
+        });
+    });
+    runtime.frame(0.016);
+    assert_eq!(
+        runtime.state.draft.text, "Wait, one more thing\n\nShip the share links",
+        "what was typed since stays first, the failed text after it"
+    );
+    assert_eq!(runtime.state.attachments.images.len(), 1);
+    assert_eq!(
+        runtime.state.attachments.images[0].attachment.name,
+        "shot.png"
+    );
+    assert!(
+        runtime
+            .state
+            .vm
+            .notice
+            .as_ref()
+            .is_some_and(|notice| notice.text.contains("shot.png")),
+        "the notice says why"
+    );
+
+    // Another thread's failure waits until that thread is open.
+    runtime.state.draft.clear();
+    runtime.state.attachments.take();
+    runtime.state.store.update(|state| {
+        state.fail_send(t3_client_runtime::store::FailedSend {
+            thread_id: "t2".into(),
+            text: "Retry the upload check".into(),
+            model: None,
+            images: vec![image("other.png")],
+        });
+    });
+    runtime.frame(0.016);
+    assert!(runtime.state.draft.text.is_empty() && runtime.state.attachments.is_empty());
+    runtime.click("thread/t2");
+    runtime.frame(0.016);
+    assert_eq!(runtime.state.draft.text, "Retry the upload check");
+    assert_eq!(
+        runtime.state.attachments.images[0].attachment.name,
+        "other.png"
     );
 }
 
@@ -465,6 +645,7 @@ fn send_dispatches_the_draft_and_clears_it() {
             text: "Ship the share links".into(),
             model: None,
             images: Vec::new(),
+            mode: DispatchMode::Auto,
         }
     );
     assert_eq!(runtime.state.draft.text, "");
@@ -1664,6 +1845,7 @@ fn the_composer_switches_runtime_mode_and_sends_with_the_picked_model() {
             text: "Use the fast model".into(),
             model: Some(picked),
             images: Vec::new(),
+            mode: DispatchMode::Auto,
         }]
     );
     assert!(
@@ -1958,7 +2140,7 @@ fn menu_open(runtime: &Runtime<App>) -> bool {
 }
 
 #[test]
-fn the_thread_menu_opens_by_right_click_or_its_trigger_and_runs_each_action() {
+fn the_thread_menu_opens_by_right_click_and_runs_each_action() {
     let (mut runtime, mut commands) = shell((1440.0, 900.0));
     let clipboard = rune::clipboard::memory();
     runtime.use_clipboard(&clipboard);
@@ -1984,16 +2166,7 @@ fn the_thread_menu_opens_by_right_click_or_its_trigger_and_runs_each_action() {
     );
     assert!(!menu_open(&runtime), "an item closes the menu");
 
-    runtime.click("thread/t1/menu");
-    settle(&mut runtime);
-    assert!(menu_open(&runtime), "the hover ⋯ opens it too");
-    let trigger = rect(&runtime, "thread/t1/menu");
-    let menu = rect(&runtime, "thread-menu");
-    assert!(
-        menu[1] >= trigger[1] + trigger[3]
-            && (menu[0] + menu[2] - trigger[0] - trigger[2]).abs() < 0.5,
-        "under the trigger, flush with its right edge: {menu:?} {trigger:?}"
-    );
+    right_click(&mut runtime, "thread/t1");
     runtime.click("thread-menu/copy-thread-id");
     settle(&mut runtime);
     assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("t1"));
@@ -2478,8 +2651,7 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
 fn the_thread_menu_snoozes_for_a_preset_or_wakes() {
     let (mut runtime, mut commands) = shell_over(nightly_store(), (1440.0, 900.0));
     settle(&mut runtime);
-    runtime.click("thread/t1/menu");
-    settle(&mut runtime);
+    right_click(&mut runtime, "thread/t1");
     assert!(
         runtime.presented("thread-menu/snooze:after:60").is_none(),
         "wakes stay folded"
@@ -2516,8 +2688,7 @@ fn the_thread_menu_snoozes_for_a_preset_or_wakes() {
 
     runtime.click("sidebar/snoozed");
     settle(&mut runtime);
-    runtime.click("thread/z1/menu");
-    settle(&mut runtime);
+    right_click(&mut runtime, "thread/z1");
     assert!(runtime.presented("thread-menu/snooze").is_none());
     runtime.click("thread-menu/unsnooze");
     settle(&mut runtime);
@@ -2640,4 +2811,205 @@ fn appearance_switches_the_rust_artwork_badge_and_neither_both_ways() {
         };
         assert_eq!(saved, expected, "case {choice}: kept on this device");
     }
+}
+
+fn iso(ms: i64) -> String {
+    t3_contracts::DateTimeUtc::from_epoch_millis(ms)
+        .expect("an instant")
+        .to_iso_string()
+}
+
+fn pr_link(number: u64, head: &str, state: &str) -> Value {
+    json!({
+        "host": "github.com", "repository": "OmarAlex24/postplan", "number": number,
+        "url": format!("https://github.com/OmarAlex24/postplan/pull/{number}"),
+        "source": "created", "linkedAt": "2026-12-07T12:00:00.000Z", "stack": null,
+        "snapshot": { "state": state, "isDraft": false, "headBranch": head, "baseBranch": "main" },
+    })
+}
+
+/// A shell whose rows work, wait on a subagent, finish unseen and link pull requests, timed
+/// against the host clock the window's polls read.
+fn busy_rows_store() -> StoreHandle {
+    let now = t3_ui_rune::app::now_ms();
+    let store = nightly_store();
+    let mut working = thread("t2", "Require login for uploads", "running");
+    working["activityRunStartedAt"] = json!(iso(now - 4 * 60_000 - 30_000));
+    working["runningSubagentCount"] = json!(2);
+    working["pullRequests"] = json!(
+        ["a", "b", "c", "d", "e"]
+            .iter()
+            .zip(1290..)
+            .map(|(head, number)| pr_link(number, head, "open"))
+            .collect::<Vec<_>>()
+    );
+    let mut waiting = thread("w1", "Audit the session store", "completed");
+    waiting["latestRunCompletedAt"] = json!(iso(now - 25 * 60_000 - 30_000));
+    waiting["pendingBackgroundTasks"] = json!([{ "id": "b1", "kind": "subagent" }]);
+    waiting["pullRequests"] = json!([pr_link(41, "audit", "merged")]);
+    let mut done = thread("d1", "Disk and RAM check", "completed");
+    done["lastVisitedAt"] = json!(iso(now - 3_600_000));
+    done["latestRunCompletedAt"] = json!(iso(now - 120_000));
+    store.update(|state| {
+        for (sequence, thread) in [(7, working), (8, waiting), (9, done)] {
+            let item = ShellStreamItem::decode(&json!({
+                "kind": "thread.updated", "sequence": sequence, "location": "active",
+                "thread": thread,
+            }))
+            .expect("an upsert");
+            state.apply_shell_item(item);
+        }
+    });
+    store
+}
+
+fn text_of(runtime: &Runtime<App>, key: &str) -> Option<String> {
+    runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .and_then(|element| element.text)
+}
+
+#[test]
+fn rows_show_live_durations_subagents_pull_requests_and_done() {
+    let (mut runtime, _) = shell_over(busy_rows_store(), (1440.0, 900.0));
+    settle(&mut runtime);
+    let row = |runtime: &Runtime<App>, id: &str| {
+        t3_ui_rune::view::sidebar::visible_rows(&runtime.state.vm.sidebar)
+            .find(|(row, _)| row.thread_id == id)
+            .map_or_else(|| panic!("{id} is listed"), |(row, _)| row.clone())
+    };
+    assert_eq!(row(&runtime, "t2").meta, "Working");
+    assert_eq!(
+        text_of(&runtime, "thread/t2/duration").as_deref(),
+        Some("4m")
+    );
+    assert_eq!(row(&runtime, "w1").meta, "Waiting");
+    assert_eq!(
+        text_of(&runtime, "thread/w1/duration").as_deref(),
+        Some("25m")
+    );
+    assert_eq!(row(&runtime, "d1").meta, "Done");
+    assert!(
+        runtime.presented("thread/d1/duration").is_none(),
+        "Done has no duration"
+    );
+
+    let [_, status_y, _, status_h] = rect(&runtime, "thread/t2/status");
+    let [_, row_y, _, _] = rect(&runtime, "thread/t2");
+    assert!(
+        status_y + status_h <= row_y + 8.0 + 20.0 + 0.5,
+        "the status sits on the top line"
+    );
+    assert_eq!(text_of(&runtime, "thread/t2/subagents"), None);
+    assert!(texts(&runtime).iter().any(|text| text == "2"));
+    assert_eq!(
+        label_of(&runtime, "thread/t2/subagents").as_deref(),
+        Some("2 subagents running")
+    );
+    assert_eq!(
+        label_of(&runtime, "thread/w1/subagents").as_deref(),
+        Some("1 subagent running"),
+        "a subagent among the background tasks counts too"
+    );
+    let meta = rect(&runtime, "thread/t2/meta");
+    let (subagents, pull) = (
+        rect(&runtime, "thread/t2/subagents"),
+        rect(&runtime, "thread/t2/pull-request"),
+    );
+    assert!(
+        subagents[0] + subagents[2] <= pull[0]
+            && (subagents[1] + subagents[3] / 2.0 - (meta[1] + meta[3] / 2.0)).abs() < 1.0,
+        "the subagents badge sits on the third line, right before the pull request"
+    );
+    assert!(
+        texts(&runtime).iter().any(|text| text == "+5"),
+        "five linked: +5"
+    );
+    assert_eq!(
+        label_of(&runtime, "thread/t2/pull-request").as_deref(),
+        Some("5 linked pull requests, open")
+    );
+    assert!(
+        texts(&runtime).iter().any(|text| text == "41"),
+        "one reads its number"
+    );
+
+    // A clock behind a label's next change catches up on the next poll.
+    runtime.state.now_ms -= 60_000;
+    runtime.frame(0.016);
+    assert_eq!(
+        text_of(&runtime, "thread/t2/duration").as_deref(),
+        Some("4m"),
+        "the next poll moves the clock to the label's change"
+    );
+}
+
+#[test]
+fn a_hovered_card_offers_snooze_and_settle_and_the_clock_opens_the_wakes() {
+    let (mut runtime, mut commands) = shell_over(busy_rows_store(), (1440.0, 900.0));
+    settle(&mut runtime);
+    let (snooze, settle_button) = (
+        rect(&runtime, "thread/t1/snooze"),
+        rect(&runtime, "thread/t1/settle"),
+    );
+    assert!(
+        (snooze[1] - settle_button[1]).abs() < 0.5
+            && snooze[0] + snooze[2] <= settle_button[0] + 0.5,
+        "Snooze, then Settle: {snooze:?} {settle_button:?}"
+    );
+    assert!(
+        runtime.presented("thread/t1/menu").is_none(),
+        "no ⋯ on Nightly's card"
+    );
+    drain(&mut commands);
+    runtime.click("thread/t1/snooze");
+    settle(&mut runtime);
+    let menu = rect(&runtime, "thread-menu");
+    assert!(
+        menu[1] >= snooze[1] + snooze[3] && (menu[0] + menu[2] - snooze[0] - snooze[2]).abs() < 0.5,
+        "under the clock, flush with its right edge: {menu:?} {snooze:?}"
+    );
+    assert!(
+        runtime.presented("thread-menu/pin").is_none(),
+        "only the wakes, as SnoozeMenuButton"
+    );
+    runtime.click("thread-menu/snooze:after:180");
+    settle(&mut runtime);
+    assert!(matches!(
+        one(&mut commands),
+        UiCommand::SnoozeThread { thread_id, .. } if thread_id == "t1"
+    ));
+    runtime.click("thread/t1/settle");
+    runtime.frame(0.016);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::SetSettled {
+            thread_id: "t1".into(),
+            settled: true,
+        }
+    );
+}
+
+#[test]
+fn snoozed_and_settled_rows_are_one_line_with_their_wake_or_age() {
+    let (mut runtime, _) = shell_over(nightly_store(), (1440.0, 900.0));
+    runtime.click("sidebar/snoozed");
+    runtime.click("sidebar/settled");
+    settle(&mut runtime);
+    for id in ["z1", "s1"] {
+        let [_, _, _, height] = rect(&runtime, &format!("thread/{id}"));
+        assert_eq!(height, 36.0, "{id} is a slim h-9 row");
+    }
+    let card = rect(&runtime, "thread/t1");
+    assert_eq!(card[3], 78.0, "a card is 78 points: three lines in py-2");
+    assert!(runtime.presented("thread/z1/unsnooze").is_some());
+    assert!(runtime.presented("thread/s1/unsettle").is_some());
+    let settled = &runtime.state.vm.sidebar.settled[0];
+    assert!(
+        settled.meta.ends_with('d'),
+        "a settled row reads its age: {}",
+        settled.meta
+    );
 }

@@ -8,13 +8,14 @@ use std::sync::Arc;
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use serde_json::{Map, Value};
 use t3_client_runtime::commands::{
-    self, ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse,
+    self, ApprovalDecision, DispatchMode, ModelSelection, RuntimeMode, RuntimeResponse,
 };
 use t3_client_runtime::local_server::LiveT3Server;
 use t3_client_runtime::paired_session::SavedPairing;
 use t3_client_runtime::settings::{
     FieldError, SettingsDraft, server_path_problem, trim_trailing_separators,
 };
+use t3_client_runtime::store::FailedSend;
 use t3_client_runtime::view_model::palette::{
     PaletteAction, PaletteContext, PaletteItem, palette_items,
 };
@@ -65,6 +66,8 @@ pub enum UiCommand {
         model: Option<ModelSelection>,
         /// The images it carries, uploaded before it is sent.
         images: Vec<PendingImageAttachment>,
+        /// Whether it starts a run, or steers or queues behind the one going.
+        mode: DispatchMode,
     },
     /// Stop a thread's active run.
     Interrupt {
@@ -353,6 +356,34 @@ pub struct Link {
     pub attachment_images: Option<Arc<crate::favicons::FaviconCache>>,
 }
 
+/// `STOP_PENDING_MAX_MS`: how long Stop stays disabled waiting for its run to end before it
+/// takes presses again.
+pub const STOP_PENDING_MAX_MS: i64 = 10_000;
+/// `STOP_LANDED_CLICK_GUARD_MS`.
+pub const STOP_LANDED_CLICK_GUARD_MS: i64 = 500;
+
+/// A Stop the user pressed, for the run it stops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopRequest {
+    /// The thread.
+    pub thread_id: String,
+    /// The run.
+    pub run_id: String,
+    /// When it was pressed, in Unix milliseconds.
+    pub at_ms: i64,
+}
+
+/// Where the open thread's Stop stands (`StopPhase`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopPhase {
+    /// Nothing pressed.
+    Idle,
+    /// Pressed; its run is still going. Stop shows disabled as "Stopping".
+    Pending,
+    /// Pressed over [`STOP_PENDING_MAX_MS`] ago and the run still goes: Stop takes presses again.
+    TimedOut,
+}
+
 /// The appearance the user chose (light, dark or the system's).
 pub use crate::theme::AppearanceMode as ThemeChoice;
 
@@ -439,6 +470,13 @@ pub struct App {
     pub overlay: Overlay,
     /// The composer's draft.
     pub draft: TextEdit,
+    /// The Stop last pressed, until its run ends (`useStopPhase`).
+    pub stop_request: Option<StopRequest>,
+    /// When the stopped run ended: the action taking Stop's place ignores presses for
+    /// [`STOP_LANDED_CLICK_GUARD_MS`] after, so a repeated Stop click cannot send.
+    pub stop_landed_at: Option<i64>,
+    /// Messages the server never took, by thread, until the composer shows that thread again.
+    pub failed_sends: HashMap<String, FailedSend>,
     /// The composer's `@` / `$` / `/` suggestions.
     pub composer_mentions: crate::view::composer_mentions::ComposerMentionState,
     /// The palette's query.
@@ -599,6 +637,9 @@ impl App {
             appearance_home: None,
             overlay: Overlay::None,
             draft: TextEdit::default(),
+            stop_request: None,
+            stop_landed_at: None,
+            failed_sends: HashMap::new(),
             composer_mentions: crate::view::composer_mentions::ComposerMentionState::default(),
             palette_query: TextEdit::default(),
             palette_items: Vec::new(),
@@ -729,6 +770,8 @@ impl App {
     /// Re-derives the view model from the store and the UI state.
     pub fn refresh(&mut self) {
         self.settle_creates();
+        self.settle_stop();
+        self.restore_failed_sends();
         let working = &crate::view::settings::general::WORKING_SECTION;
         self.ui.working_shelf_off = !self.setting_on(working.key, working.scope, true);
         self.ui.model_choice = self
@@ -760,6 +803,7 @@ impl App {
         for request_id in failed {
             self.responding.remove(&request_id);
         }
+
         if let Some(reason) = self.store.update(ClientStore::take_pairing_failure) {
             self.environments.pairing.status = PairingStatus::Failed(reason);
         }
@@ -1255,36 +1299,96 @@ impl App {
         self.send(UiCommand::SetSettled { thread_id, settled });
     }
 
-    /// Stops the open thread's run; the draft stays for the next send.
+    /// Stops the open thread's run; the draft stays for the next send. Stop then waits on its
+    /// run, disabled, so a second press cannot stack another interrupt.
     pub fn interrupt(&mut self) {
         let Some(thread_id) = self.ui.selected_thread.clone() else {
             return;
         };
+        if self.stop_phase() == StopPhase::Pending {
+            return;
+        }
         let run_id = self.store.read(|state| {
             state
                 .thread(&thread_id)
                 .and_then(|thread| thread.active_run_id.as_ref().map(ToString::to_string))
         });
         if let Some(run_id) = run_id {
+            self.stop_request = Some(StopRequest {
+                thread_id: thread_id.clone(),
+                run_id: run_id.clone(),
+                at_ms: now_ms().max(self.now_ms),
+            });
             self.send(UiCommand::Interrupt { thread_id, run_id });
+        }
+    }
+
+    /// Where the open thread's Stop stands: pending while the run it stopped still goes, for at
+    /// most [`STOP_PENDING_MAX_MS`].
+    #[must_use]
+    pub fn stop_phase(&self) -> StopPhase {
+        let composer = &self.vm.composer;
+        match &self.stop_request {
+            Some(stop)
+                if composer.running
+                    && self.ui.selected_thread.as_deref() == Some(stop.thread_id.as_str())
+                    && composer.run_id.as_deref() == Some(stop.run_id.as_str()) =>
+            {
+                if self.now_ms - stop.at_ms < STOP_PENDING_MAX_MS {
+                    StopPhase::Pending
+                } else {
+                    StopPhase::TimedOut
+                }
+            }
+            _ => StopPhase::Idle,
         }
     }
 
     /// Whether the composer holds a message to send: text, images or both.
     #[must_use]
     pub fn can_send(&self) -> bool {
-        (!self.draft.text.trim().is_empty() || !self.attachments.is_empty())
-            && self.vm.composer.enabled
+        self.has_sendable_content() && self.vm.composer.enabled
+    }
+
+    /// `hasSendableContent`: typed text or an attached image.
+    #[must_use]
+    pub fn has_sendable_content(&self) -> bool {
+        !self.draft.text.trim().is_empty() || !self.attachments.is_empty()
+    }
+
+    /// How a send meets the open thread's run (`resolveComposerDispatchMode`); `alternate` is the
+    /// `⌘`/`Ctrl` held with it, which does the other of Settings → Follow-up behavior.
+    #[must_use]
+    pub fn dispatch_mode(&self, alternate: bool) -> DispatchMode {
+        let follow_up = &crate::view::settings::sections::CHAT[0];
+        let default = if follow_up.value(self).as_str() == Some("queue") {
+            DispatchMode::Queue
+        } else {
+            DispatchMode::Steer
+        };
+        let composer = &self.vm.composer;
+        DispatchMode::resolve(composer.running, default, alternate, composer.can_steer)
     }
 
     /// Sends the draft and its images on the open thread, with the model the user picked for it.
     pub fn submit(&mut self) {
+        self.submit_as(false);
+    }
+
+    /// [`App::submit`]; while a run goes, `alternate` queues a message that would steer, and
+    /// steers one that would queue. A press just after a Stop landed is ignored.
+    pub fn submit_as(&mut self, alternate: bool) {
         let Some(thread_id) = self.ui.selected_thread.clone() else {
             return;
         };
-        if !self.can_send() {
+        if !self.can_send()
+            || self
+                .stop_landed_at
+                .is_some_and(|landed| now_ms() - landed < STOP_LANDED_CLICK_GUARD_MS)
+        {
             return;
         }
+        let mode = self.dispatch_mode(alternate);
         let text = self.draft.text.trim().to_owned();
         let model = self.model_choices.remove(&thread_id);
         let images = self.attachments.take();
@@ -1293,9 +1397,64 @@ impl App {
             text,
             model,
             images,
+            mode,
         });
         self.draft.clear();
         self.refresh();
+    }
+
+    /// Ends a Stop whose run is over, starting the click guard; a new run forgets it.
+    fn settle_stop(&mut self) {
+        let Some(stop) = &self.stop_request else {
+            return;
+        };
+        let still_going = self.store.read(|state| {
+            state.thread(&stop.thread_id).is_some_and(|thread| {
+                thread
+                    .active_run_id
+                    .as_ref()
+                    .is_some_and(|run| run.to_string() == stop.run_id)
+            })
+        });
+        if !still_going {
+            self.stop_request = None;
+            self.stop_landed_at = Some(now_ms());
+        }
+    }
+
+    /// Takes back the messages the server never took. The open thread's goes into the composer
+    /// at once (`restoreComposerDraft`): after anything typed since, its images after the ones
+    /// attached, and the model picked for it unless another was picked since. Another thread's
+    /// waits until that thread is open.
+    fn restore_failed_sends(&mut self) {
+        for failed in self.store.update(ClientStore::take_failed_sends) {
+            match self.failed_sends.get_mut(&failed.thread_id) {
+                Some(held) => {
+                    held.text = merge_draft_text(&held.text, &failed.text);
+                    held.images.extend(failed.images);
+                    held.model = held.model.take().or(failed.model);
+                }
+                None => {
+                    self.failed_sends.insert(failed.thread_id.clone(), failed);
+                }
+            }
+        }
+        let Some(thread_id) = self.ui.selected_thread.as_deref() else {
+            return;
+        };
+        let Some(failed) = self.failed_sends.remove(thread_id) else {
+            return;
+        };
+        let text = merge_draft_text(&self.draft.text, &failed.text);
+        let mut draft = TextEdit::new(&text);
+        draft.focused = self.draft.focused;
+        self.draft = draft;
+        for image in failed.images {
+            self.attachments.add(image);
+        }
+        if let Some(model) = failed.model {
+            self.model_choices.entry(failed.thread_id).or_insert(model);
+        }
     }
 
     /// Attaches the images a paste into the composer holds; false leaves a text paste to the
@@ -2507,6 +2666,17 @@ pub fn terminal_bytes(event: &KeyEvent) -> Option<String> {
     Some(text)
 }
 
+/// A failed send's text written back after anything typed since (`restoreComposerDraft`).
+fn merge_draft_text(current: &str, failed: &str) -> String {
+    if current.trim().is_empty() {
+        failed.to_owned()
+    } else if failed.is_empty() {
+        current.to_owned()
+    } else {
+        format!("{current}\n\n{failed}")
+    }
+}
+
 /// `AppSpec::poll`: re-derives when the runtime thread changed the store; PTY output alone
 /// re-reads only the drawer.
 pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
@@ -2971,6 +3141,7 @@ mod tests {
                 text: String::new(),
                 model: None,
                 images: vec![image],
+                mode: t3_client_runtime::commands::DispatchMode::Auto,
             }]
         );
     }

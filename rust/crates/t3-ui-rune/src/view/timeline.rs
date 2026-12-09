@@ -1123,7 +1123,8 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
 }
 
 /// `AppSpec::poll`'s part while the open thread works or a subagent of it runs: moves the clock
-/// the "Working for" and elapsed labels read once a second. True when the view should redraw.
+/// the "Working for" and elapsed labels read once a second, and the sidebar's durations when
+/// theirs change. True when the view should redraw.
 pub fn tick_clock(app: &mut App, tx: &mut Tx) -> bool {
     let live = app.vm.conversation.as_ref().is_some_and(|conversation| {
         (conversation.status == RowStatus::Working && conversation.working_since.is_some())
@@ -1132,13 +1133,28 @@ pub fn tick_clock(app: &mut App, tx: &mut Tx) -> bool {
                     if card.state.active() && card.started_at.is_some())
             })
     });
-    if !live {
+    // The sidebar's Working and Waiting durations wake the window only when a label they show
+    // changes: each second in a status's first minute, each minute after.
+    let rows_due = crate::view::sidebar::next_duration_change(&app.vm.sidebar, app.now_ms);
+    if !live && rows_due.is_none() {
         return false;
     }
     let now = crate::app::now_ms();
-    let wait = u64::try_from(1_000 - now.rem_euclid(1_000)).unwrap_or(1_000);
-    tx.wake_after(Duration::from_millis(wait));
-    if now.div_euclid(1_000) == app.now_ms.div_euclid(1_000) {
+    let next_second = now + 1_000 - now.rem_euclid(1_000);
+    let wake = if live {
+        next_second
+    } else {
+        crate::view::sidebar::next_duration_change(&app.vm.sidebar, now).unwrap_or(next_second)
+    };
+    tx.wake_after(Duration::from_millis(
+        u64::try_from(wake - now).unwrap_or(1_000).max(1),
+    ));
+    let changed = if live {
+        now.div_euclid(1_000) != app.now_ms.div_euclid(1_000)
+    } else {
+        rows_due.is_some_and(|due| due <= now)
+    };
+    if !changed {
         return false;
     }
     app.now_ms = now;

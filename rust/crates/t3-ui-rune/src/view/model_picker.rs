@@ -2650,7 +2650,15 @@ pub(crate) mod tests {
             else {
                 panic!("one send with the picked model: {sent:?}");
             };
-            let wire = commands::message_dispatch("c", "t1", "m", "Ship it", &[], Some(model));
+            let wire = commands::message_dispatch(
+                "c",
+                "t1",
+                "m",
+                "Ship it",
+                &[],
+                Some(model),
+                commands::DispatchMode::Auto,
+            );
             assert_eq!(
                 wire["modelSelection"],
                 json!({

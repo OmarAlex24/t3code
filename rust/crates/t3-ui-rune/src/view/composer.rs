@@ -2,11 +2,11 @@
 //! suggestions, the model trigger with its picker, the permissions chip with its menu, and
 //! send / stop.
 
-use rune::{Color, Cursor, El, SurfaceFit, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, Key, KeyEvent, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{Kit, TextArea};
-use t3_client_runtime::commands::RuntimeMode;
+use t3_client_runtime::commands::{DispatchMode, RuntimeMode};
 
-use crate::app::{App, Overlay};
+use crate::app::{App, Overlay, StopPhase};
 use crate::attachments::{ComposerImage, THUMBNAIL};
 use crate::icons;
 use crate::motion::TRANSITION;
@@ -14,40 +14,65 @@ use crate::theme::{Palette, metrics, type_};
 use crate::view::workspace::chat_column;
 use crate::view::{composer_mentions, glyph, model_picker};
 
-/// The primary action (`ComposerPrimaryActions`): a 32-point round send in `--message-action`
-/// (a `foreground/12` well while there is nothing to send), or the 32-point destructive Stop
-/// with its filled square.
-fn send_button(app: &App, palette: &Palette) -> El {
-    if app.vm.composer.running {
-        return el()
-            .key("composer/send")
-            .role("button")
-            .label("Stop generation")
-            .size(32.0, 32.0)
-            .radius(16.0)
-            .center()
-            .cursor(Cursor::Pointer)
-            .fill(palette.error.alpha(0.9))
-            .hover_fill(palette.error)
-            .hover_motion(TRANSITION, TRANSITION)
-            .shadow(1.0, 2.0, palette.error.alpha(0.24))
-            .on_press(App::interrupt)
-            .child(el().size(8.0, 8.0).radius(1.5).fill(Color::WHITE));
+/// `StopGenerationButton`: the 32-point destructive circle with its filled 8-point square. Once
+/// pressed it shows disabled as "Stopping" until its run ends, or for at most ten seconds.
+fn stop_button(phase: StopPhase, palette: &Palette) -> El {
+    let pending = phase == StopPhase::Pending;
+    let stop = el()
+        .key("composer/stop")
+        .role("button")
+        .label(if pending {
+            "Stopping"
+        } else {
+            "Stop generation"
+        })
+        .help(if pending { "Stopping…" } else { "Interrupt" })
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .center()
+        .fill(palette.destructive.alpha(0.9))
+        .shadow(1.0, 2.0, palette.destructive.alpha(0.24))
+        .child(el().size(8.0, 8.0).radius(1.5).fill(Color::WHITE));
+    if pending {
+        return stop.disabled(true).opacity(0.64);
     }
-    let ready = app.can_send();
+    stop.cursor(Cursor::Pointer)
+        .hover_fill(palette.destructive)
+        .hover_motion(TRANSITION, TRANSITION)
+        .on_press(App::interrupt)
+}
+
+/// The send button (`ComposerPrimaryActions`' submit): a 32-point round `--message-action`
+/// (a `foreground/12` well while there is nothing to send). While a run goes it steers it
+/// (`CornerUpRight`) or queues behind it (`ListPlus`), as Settings → Follow-up behavior says.
+fn send_button(app: &App, palette: &Palette) -> El {
+    let mode = app.dispatch_mode(false);
+    let (label, glyph_icon) = match mode {
+        DispatchMode::Auto => ("Submit message", &icons::ARROW_UP),
+        DispatchMode::Steer => ("Steer message", &icons::CORNER_UP_RIGHT),
+        DispatchMode::Queue => ("Queue message", &icons::LIST_PLUS),
+    };
+    // The other way is `⌘`/`Ctrl`+Enter here: a press carries no modifiers.
+    let other = crate::view::shortcut_label("Mod+Enter", app.mac);
+    let help = match (mode, app.vm.composer.can_steer) {
+        (DispatchMode::Steer, true) => format!("Click to steer, {other} to queue"),
+        (DispatchMode::Queue, true) => format!("Click to queue, {other} to steer"),
+        _ => label.to_owned(),
+    };
     let send = el()
         .key("composer/send")
         .role("button")
-        .label("Send")
+        .label(label)
+        .help(help)
         .size(32.0, 32.0)
         .radius(16.0)
         .center();
-    if !ready {
+    if !app.can_send() {
         return send
             .fill(palette.foreground.alpha(0.12))
             .disabled(true)
             .cursor(Cursor::NotAllowed)
-            .child(glyph(&icons::ARROW_UP, 16.0, palette.muted));
+            .child(glyph(glyph_icon, 16.0, palette.muted));
     }
     send.fill(palette.primary)
         .hover_fill(palette.primary_hover)
@@ -57,7 +82,38 @@ fn send_button(app: &App, palette: &Palette) -> El {
         .shadow(1.0, 2.0, palette.primary.alpha(0.24))
         .cursor(Cursor::Pointer)
         .on_press(App::submit)
-        .child(glyph(&icons::ARROW_UP, 16.0, palette.primary_foreground))
+        .child(glyph(glyph_icon, 16.0, palette.primary_foreground))
+}
+
+/// `ComposerPrimaryActions`: Stop alone while a run can be stopped and nothing is typed; else
+/// send, with Stop kept at the right edge while a stop is still settling.
+fn primary_actions(app: &App, palette: &Palette) -> Vec<El> {
+    let phase = app.stop_phase();
+    let composer = &app.vm.composer;
+    let can_interrupt = composer.running && composer.run_id.is_some();
+    let stopping = phase != StopPhase::Idle;
+    if (can_interrupt || stopping) && !app.has_sendable_content() {
+        return vec![stop_button(phase, palette)];
+    }
+    let mut actions = vec![send_button(app, palette)];
+    if stopping {
+        actions.push(stop_button(phase, palette));
+    }
+    actions
+}
+
+/// `⌘`/`Ctrl`+Enter sends the other way while a run goes: a queue where Enter steers.
+fn alternate_submit(app: &mut App, event: &KeyEvent) -> bool {
+    let held = if app.mac {
+        event.mods.cmd
+    } else {
+        event.mods.ctrl
+    };
+    if event.key != Key::Enter || !held || event.mods.shift || app.draft.is_composing() {
+        return false;
+    }
+    app.submit_as(true);
+    true
 }
 
 /// The permissions chip (`ComposerFooterModeControls`): shown while the thread's mode differs
@@ -186,7 +242,9 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
         .animate_edit_layout()
         .on_edit(|app: &mut App| &mut app.draft)
         .on_change(|app: &mut App, _: &mut Tx| app.composer_edited())
-        .on_key_preview(composer_mentions::keys)
+        .on_key_preview(|app: &mut App, event: &KeyEvent, tx: &mut Tx| {
+            composer_mentions::keys(app, event, tx) || alternate_submit(app, event)
+        })
         .on_submit(|app: &mut App, _: &mut Tx| app.submit())
         .on_input_paste(|app: &mut App, content, _: &mut Tx| app.paste_images(content))
         .build(kit);
@@ -217,7 +275,7 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
             .on_press(|app: &mut App| app.attachments.pick()),
         )
         .child(controls)
-        .child(send_button(app, palette));
+        .children(primary_actions(app, palette));
     let mut card = col()
         .key("composer")
         .w_full()

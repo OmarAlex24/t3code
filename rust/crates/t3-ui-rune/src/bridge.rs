@@ -18,7 +18,7 @@ use t3_client_runtime::session::{
     BearerConnector, BootstrapConnector, Connector, Session, SessionHandle,
 };
 use t3_client_runtime::store::{
-    ConnectionStatus, NoticeTone, ServerLink, ServerLinkKind, VcsOutcome,
+    ConnectionStatus, FailedSend, NoticeTone, ServerLink, ServerLinkKind, VcsOutcome,
 };
 use t3_client_runtime::wire::TerminalOpenInput;
 use t3_client_runtime::{ClientError, ClientStore, StoreHandle, T3Client, sync};
@@ -995,11 +995,13 @@ struct OutgoingMessage {
     message_id: String,
     text: String,
     model: Option<commands::ModelSelection>,
+    mode: commands::DispatchMode,
 }
 
 /// Uploads each image, then sends the prompt carrying them. An upload that fails sends nothing
-/// and says which image it was, so a message never goes out without the images it showed.
-fn send_with_images(
+/// and says which image it was, so a message never goes out without the images it showed. A
+/// failed upload or dispatch hands the text, images and model back to the composer.
+fn send_message(
     client: &T3Client,
     store: &StoreHandle,
     message: OutgoingMessage,
@@ -1008,6 +1010,7 @@ fn send_with_images(
     let (client, store) = (client.clone(), store.clone());
     tokio::spawn(async move {
         let mut uploaded = Vec::with_capacity(images.len());
+        let mut failure = None;
         for image in &images {
             match client
                 .upload_image_attachment(&image.name, &image.mime_type, &image.bytes)
@@ -1019,21 +1022,35 @@ fn send_with_images(
                         "Could not upload {}, so the message was not sent",
                         image.name
                     );
-                    notice(&store, &what, &error);
-                    return;
+                    failure = Some((what, error));
+                    break;
                 }
             }
         }
-        let wire = commands::message_dispatch(
-            &message.command_id,
-            &message.thread_id,
-            &message.message_id,
-            &message.text,
-            &uploaded,
-            message.model.as_ref(),
-        );
-        if let Err(error) = client.dispatch_command(wire).await {
-            notice(&store, "Could not send the message", &error);
+        if failure.is_none() {
+            let wire = commands::message_dispatch(
+                &message.command_id,
+                &message.thread_id,
+                &message.message_id,
+                &message.text,
+                &uploaded,
+                message.model.as_ref(),
+                message.mode,
+            );
+            if let Err(error) = client.dispatch_command(wire).await {
+                failure = Some(("Could not send the message".to_owned(), error));
+            }
+        }
+        if let Some((what, error)) = failure {
+            notice(&store, &what, &error);
+            store.update(|state| {
+                state.fail_send(FailedSend {
+                    thread_id: message.thread_id,
+                    text: message.text,
+                    model: message.model,
+                    images,
+                });
+            });
         }
     });
 }
@@ -1046,33 +1063,21 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
             text,
             model,
             images,
+            mode,
         } => {
             let Ok(message_id) = commands::new_id("message") else {
                 return;
             };
-            if images.is_empty() {
-                (
-                    "Could not send the message",
-                    commands::message_dispatch(
-                        command_id,
-                        &thread_id,
-                        &message_id,
-                        &text,
-                        &[],
-                        model.as_ref(),
-                    ),
-                )
-            } else {
-                let message = OutgoingMessage {
-                    command_id: command_id.to_owned(),
-                    thread_id,
-                    message_id,
-                    text,
-                    model,
-                };
-                send_with_images(client, store, message, images);
-                return;
-            }
+            let message = OutgoingMessage {
+                command_id: command_id.to_owned(),
+                thread_id,
+                message_id,
+                text,
+                model,
+                mode,
+            };
+            send_message(client, store, message, images);
+            return;
         }
         UiCommand::Interrupt { thread_id, run_id } => (
             "Could not stop the run",

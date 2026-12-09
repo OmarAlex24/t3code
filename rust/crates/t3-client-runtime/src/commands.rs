@@ -269,6 +269,52 @@ pub fn image_mime_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// One image waiting to be sent: what is uploaded before the message goes out, and what a
+/// failed send hands back to the composer.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PendingImageAttachment {
+    /// The file name it is sent under.
+    pub name: String,
+    /// Its `image/*` type, read from its bytes.
+    pub mime_type: String,
+    /// The file.
+    pub bytes: std::sync::Arc<[u8]>,
+}
+
+impl std::fmt::Debug for PendingImageAttachment {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PendingImageAttachment")
+            .field("name", &self.name)
+            .field("mime_type", &self.mime_type)
+            .field("bytes", &self.bytes.len())
+            .finish()
+    }
+}
+
+impl PendingImageAttachment {
+    /// `bytes` as an attachment named `name`, when they are an image a message may carry
+    /// (PNG, JPEG, WebP or GIF, at most `PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`); else why not.
+    pub fn from_bytes(name: &str, bytes: Vec<u8>) -> Result<Self, String> {
+        if bytes.len() > MAX_IMAGE_BYTES {
+            return Err(format!(
+                "{name} is larger than {} MB, the most an image may be.",
+                MAX_IMAGE_BYTES / (1024 * 1024)
+            ));
+        }
+        let Some(mime_type) = image_mime_type(&bytes) else {
+            return Err(format!(
+                "{name} can't be attached: only PNG, JPEG, WebP and GIF images can."
+            ));
+        };
+        Ok(Self {
+            name: name.to_owned(),
+            mime_type: mime_type.to_owned(),
+            bytes: bytes.into(),
+        })
+    }
+}
+
 /// An image the server holds (`ChatImageAttachment`), as a message carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatImageAttachmentRef {
@@ -296,8 +342,38 @@ impl ChatImageAttachmentRef {
     }
 }
 
-/// `message.dispatch` of a user prompt that starts a run right away, with the images already
-/// uploaded for it; `model` switches the thread's model for this run on.
+/// How a message meets the run already going (`ComposerDispatchMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DispatchMode {
+    /// No run is going: it starts one.
+    Auto,
+    /// It steers the running turn (`deliveryIntent: "steer"`).
+    Steer,
+    /// It waits for the running turn to end (`queue_after_active`).
+    Queue,
+}
+
+impl DispatchMode {
+    /// `resolveComposerDispatchMode`: `Auto` while nothing runs; else `follow_up`
+    /// (`followUpBehavior`'s `Steer` or `Queue`), the other one with the alternate modifier
+    /// (`⌘`/`Ctrl`), and always a queue while the turn cannot take steering.
+    #[must_use]
+    pub fn resolve(running: bool, follow_up: Self, alternate: bool, can_steer: bool) -> Self {
+        if !running {
+            return Self::Auto;
+        }
+        if !can_steer || (follow_up == Self::Queue) != alternate {
+            Self::Queue
+        } else {
+            Self::Steer
+        }
+    }
+}
+
+/// `message.dispatch` of a user prompt, with the images already uploaded for it; `model`
+/// switches the thread's model for this run on. While a run is going, `mode` steers it or queues
+/// behind it as `dispatchThreadMessage` words them. `Auto` leaves `deliveryIntent` out: with no
+/// run going the server reads that as `auto`, and older servers refuse the field.
 #[must_use]
 pub fn message_dispatch(
     command_id: &str,
@@ -306,6 +382,7 @@ pub fn message_dispatch(
     text: &str,
     attachments: &[ChatImageAttachmentRef],
     model: Option<&ModelSelection>,
+    mode: DispatchMode,
 ) -> Value {
     let attachments: Vec<Value> = attachments
         .iter()
@@ -320,8 +397,15 @@ pub fn message_dispatch(
         "messageId": message_id,
         "text": text,
         "attachments": attachments,
-        "dispatchMode": { "type": "start_immediately" },
+        "dispatchMode": { "type": if mode == DispatchMode::Queue {
+            "queue_after_active"
+        } else {
+            "start_immediately"
+        } },
     });
+    if mode == DispatchMode::Steer {
+        command["deliveryIntent"] = json!("steer");
+    }
     // An empty selection would be refused; the thread's own model applies instead.
     if let Some(model) =
         model.filter(|model| !model.instance_id.is_empty() && !model.model.is_empty())
@@ -531,7 +615,15 @@ mod tests {
         );
         for command in [
             thread_create("c1", "t1", "p1", "Hi", &opus_xhigh(), RuntimeMode::Auto),
-            message_dispatch("c2", "t1", "m1", "Go", &[], Some(&opus_xhigh())),
+            message_dispatch(
+                "c2",
+                "t1",
+                "m1",
+                "Go",
+                &[],
+                Some(&opus_xhigh()),
+                DispatchMode::Auto,
+            ),
         ] {
             assert_eq!(
                 command["modelSelection"]["options"][0],
@@ -555,7 +647,7 @@ mod tests {
             mime_type: "image/png".into(),
             size_bytes: 2048,
         };
-        let command = message_dispatch("c1", "t1", "m1", "", &[shot], None);
+        let command = message_dispatch("c1", "t1", "m1", "", &[shot], None, DispatchMode::Auto);
         assert_eq!(
             command["attachments"],
             json!([{
@@ -570,9 +662,56 @@ mod tests {
             command["attachments"]
         );
         assert_eq!(
-            message_dispatch("c1", "t1", "m1", "Go", &[], None)["attachments"],
+            message_dispatch("c1", "t1", "m1", "Go", &[], None, DispatchMode::Auto)["attachments"],
             json!([])
         );
+    }
+
+    #[test]
+    fn a_follow_up_steers_or_queues_behind_the_running_turn() {
+        use DispatchMode::{Auto, Queue, Steer};
+        assert_eq!(DispatchMode::resolve(false, Steer, true, true), Auto);
+        assert_eq!(
+            DispatchMode::resolve(true, Steer, false, true),
+            Steer,
+            "steer by default"
+        );
+        assert_eq!(
+            DispatchMode::resolve(true, Steer, true, true),
+            Queue,
+            "⌘ does the other"
+        );
+        assert_eq!(DispatchMode::resolve(true, Queue, false, true), Queue);
+        assert_eq!(DispatchMode::resolve(true, Queue, true, true), Steer);
+        assert_eq!(
+            DispatchMode::resolve(true, Steer, false, false),
+            Queue,
+            "a turn that cannot steer queues"
+        );
+
+        let send = |mode| message_dispatch("c", "t", "m", "Also this", &[], None, mode);
+        let (auto, steer, queue) = (send(Auto), send(Steer), send(Queue));
+        assert_eq!(auto["dispatchMode"], json!({ "type": "start_immediately" }));
+        assert!(auto.get("deliveryIntent").is_none());
+        assert_eq!(
+            steer["dispatchMode"],
+            json!({ "type": "start_immediately" })
+        );
+        assert_eq!(steer["deliveryIntent"], "steer");
+        assert_eq!(
+            queue["dispatchMode"],
+            json!({ "type": "queue_after_active" })
+        );
+        assert!(queue.get("deliveryIntent").is_none());
+        for command in [steer, queue] {
+            let decoded: OrchestrationV2Command = serde_json::from_value(command.clone()).unwrap();
+            let round_trip = serde_json::to_value(decoded).unwrap();
+            assert_eq!(round_trip["dispatchMode"], command["dispatchMode"]);
+            assert_eq!(
+                round_trip.get("deliveryIntent"),
+                command.get("deliveryIntent")
+            );
+        }
     }
 
     #[test]
@@ -638,7 +777,15 @@ mod tests {
             ),
             (
                 "message.dispatch",
-                message_dispatch("cmd-2", "thread-1", "message-1", "Say hi", &[], None),
+                message_dispatch(
+                    "cmd-2",
+                    "thread-1",
+                    "message-1",
+                    "Say hi",
+                    &[],
+                    None,
+                    DispatchMode::Auto,
+                ),
             ),
             (
                 "message.dispatch with a model",
@@ -649,6 +796,7 @@ mod tests {
                     "Again",
                     &[],
                     Some(&model()),
+                    DispatchMode::Auto,
                 ),
             ),
             (
@@ -701,7 +849,8 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 16);
-        let dispatched = message_dispatch("c", "t", "m", "x", &[], Some(&model()));
+        let dispatched =
+            message_dispatch("c", "t", "m", "x", &[], Some(&model()), DispatchMode::Auto);
         assert_eq!(dispatched["modelSelection"]["model"], "showcase");
         let respond = runtime_request_respond(
             "c",

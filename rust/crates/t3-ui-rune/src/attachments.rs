@@ -6,57 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rune::{ClipboardContent, Image, ImageCache, Waker};
-use t3_client_runtime::commands::{MAX_IMAGE_BYTES, image_mime_type};
+use t3_client_runtime::commands::MAX_IMAGE_BYTES;
 
 /// The thumbnail's side in points (`ComposerAttachmentMediaRow`'s `h-16 w-16` tile).
 pub const THUMBNAIL: f32 = 64.0;
 /// The name a pasted image goes by, as a browser names a clipboard image file.
 pub const PASTED_NAME: &str = "image.png";
 
-/// One image waiting to be sent: what the bridge uploads before the message goes out.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PendingImageAttachment {
-    /// The file name it is sent under.
-    pub name: String,
-    /// Its `image/*` type, read from its bytes.
-    pub mime_type: String,
-    /// The file.
-    pub bytes: Arc<[u8]>,
-}
-
-impl std::fmt::Debug for PendingImageAttachment {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PendingImageAttachment")
-            .field("name", &self.name)
-            .field("mime_type", &self.mime_type)
-            .field("bytes", &self.bytes.len())
-            .finish()
-    }
-}
-
-impl PendingImageAttachment {
-    /// `bytes` as an attachment named `name`, when they are an image a message may carry
-    /// (PNG, JPEG, WebP or GIF, at most `PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`); else why not.
-    pub fn from_bytes(name: &str, bytes: Vec<u8>) -> Result<Self, String> {
-        if bytes.len() > MAX_IMAGE_BYTES {
-            return Err(format!(
-                "{name} is larger than {} MB, the most an image may be.",
-                MAX_IMAGE_BYTES / (1024 * 1024)
-            ));
-        }
-        let Some(mime_type) = image_mime_type(&bytes) else {
-            return Err(format!(
-                "{name} can't be attached: only PNG, JPEG, WebP and GIF images can."
-            ));
-        };
-        Ok(Self {
-            name: name.to_owned(),
-            mime_type: mime_type.to_owned(),
-            bytes: bytes.into(),
-        })
-    }
-}
+pub use t3_client_runtime::commands::PendingImageAttachment;
 
 /// A composer thumbnail: the image and its decoded tile.
 pub struct ComposerImage {

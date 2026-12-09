@@ -195,6 +195,7 @@ async fn run_turn(session: &Session) -> (String, u64) {
             PROMPT,
             &[],
             None,
+            commands::DispatchMode::Auto,
         ))
         .await
         .expect("message.dispatch");

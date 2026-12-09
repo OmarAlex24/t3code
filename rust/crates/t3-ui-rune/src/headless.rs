@@ -521,6 +521,7 @@ async fn turn(
             prompt,
             &[],
             None,
+            commands::DispatchMode::Auto,
         ))
         .await?;
     wait_for(store, "the turn to settle", |state| {
