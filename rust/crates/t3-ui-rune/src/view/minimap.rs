@@ -445,6 +445,7 @@ mod tests {
             id: id.into(),
             text: format!("Prompt {id}"),
             images: Vec::new(),
+            at: None,
         };
         let three = [ask("a"), ask("b"), ask("c")];
         assert!(

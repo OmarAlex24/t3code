@@ -586,6 +586,34 @@ fn absolute_target(candidate: &str, cwd: Option<&str>) -> Option<String> {
     })
 }
 
+/// `PROMPT_LINK_MAX_PROMPT_LENGTH`, in UTF-16 units as JavaScript counts them.
+const PROMPT_LINK_MAX: usize = 8_000;
+
+/// `promptLinkFor`: the hosted app's link that starts a thread with `prompt`
+/// (`buildNewThreadLink`), or `None` for an empty prompt or one too long for a link.
+#[must_use]
+pub fn prompt_link(prompt: &str) -> Option<String> {
+    let prompt = prompt.replace("\r\n", "\n").replace('\r', "\n");
+    let prompt = prompt.trim();
+    if prompt.is_empty() || prompt.encode_utf16().count() > PROMPT_LINK_MAX {
+        return None;
+    }
+    // `URLSearchParams` encodes as a form does: spaces as `+`.
+    let mut query = String::with_capacity(prompt.len());
+    for byte in prompt.bytes() {
+        match byte {
+            b' ' => query.push('+'),
+            byte if byte.is_ascii_alphanumeric() || b"*-._".contains(&byte) => {
+                query.push(char::from(byte));
+            }
+            byte => {
+                let _ = write!(query, "%{byte:02X}");
+            }
+        }
+    }
+    Some(format!("https://app.t3.codes/new?prompt={query}"))
+}
+
 /// Percent-encodes what a link destination cannot hold as written.
 fn encode_target(target: &str) -> String {
     let mut out = String::with_capacity(target.len());
@@ -1256,5 +1284,16 @@ mod tests {
                 assert!(a.max(b) / a.min(b) >= 4.9, "dark={dark}");
             }
         }
+    }
+
+    #[test]
+    fn a_prompt_links_to_a_new_thread_on_the_hosted_app() {
+        assert_eq!(
+            super::prompt_link("  Fix the CI & ship it\r\nnow ").as_deref(),
+            Some("https://app.t3.codes/new?prompt=Fix+the+CI+%26+ship+it%0Anow")
+        );
+        assert_eq!(super::prompt_link("   "), None);
+        assert_eq!(super::prompt_link(&"x".repeat(8_001)), None);
+        assert!(super::prompt_link(&"é".repeat(8_000)).is_some());
     }
 }

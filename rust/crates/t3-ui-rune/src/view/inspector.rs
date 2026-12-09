@@ -9,15 +9,15 @@ use rune::tok::TextStyle;
 use rune::{Align, Color, El, HasPopup, Icon, ScrollSpec, Side, col, el, row, text};
 use t3_client_runtime::editors::EditorId;
 use t3_client_runtime::view_model::details::{GitActionIcon, GitActionKind};
-use t3_client_runtime::view_model::{InspectorAgent, InspectorModel, RowStatus};
+use t3_client_runtime::view_model::{InspectorAgent, InspectorModel, RowStatus, SubagentState};
 
 use crate::app::{App, DetailsMenu};
 use crate::editor_icons;
 use crate::icons;
 use crate::motion;
 use crate::theme::{Palette, metrics, type_};
+use crate::view::glyph;
 use crate::view::sidebar::{machine_icon, visible_rows};
-use crate::view::{glyph, status_style};
 
 /// `--thread-details-panel-width` (17.5rem).
 pub const CARD_WIDTH: f32 = 280.0;
@@ -479,33 +479,124 @@ fn git_section(app: &App, model: &InspectorModel, palette: &Palette) -> El {
         .child(changes(model, palette))
 }
 
-/// One agent of the lineage (`renderRelationshipRow`): its glyph tinted by where it stands, and
-/// its title; a press opens its thread.
-fn agent_row(agent: &InspectorAgent, palette: &Palette) -> El {
+/// `formatCompactElapsedSeconds`: `42s`, `3m`, `1.5h`, then whole hours from ten.
+#[must_use]
+fn compact_elapsed(elapsed_ms: i64) -> String {
+    let seconds = elapsed_ms.max(0) / 1_000;
+    let minutes = seconds / 60;
+    if minutes == 0 {
+        format!("{seconds}s")
+    } else if minutes < 60 {
+        format!("{minutes}m")
+    } else if minutes >= 600 {
+        format!("{}h", minutes / 60)
+    } else {
+        let tenths = minutes / 6;
+        if tenths % 10 == 0 {
+            format!("{}h", tenths / 10)
+        } else {
+            format!("{}.{}h", tenths / 10, tenths % 10)
+        }
+    }
+}
+
+/// `threadRelationshipStatusLabel` and `ThreadRelationshipIcon`'s dot for an agent: the row's
+/// status, the record's own where the row only says it is idle.
+fn lineage_status(agent: &InspectorAgent) -> (&'static str, SubagentState) {
+    match (agent.status, agent.state) {
+        (RowStatus::Working, Some(SubagentState::Queued)) => ("Queued", SubagentState::Queued),
+        (RowStatus::Working, _) => ("Running", SubagentState::Running),
+        (RowStatus::Waiting | RowStatus::Approval, _) => ("Waiting", SubagentState::Waiting),
+        (RowStatus::Failed, _) => ("Failed", SubagentState::Failed),
+        (RowStatus::Done, _) | (RowStatus::Idle, Some(SubagentState::Completed)) => {
+            ("Done", SubagentState::Completed)
+        }
+        (RowStatus::Idle, Some(SubagentState::Stopped)) => ("Stopped", SubagentState::Stopped),
+        (RowStatus::Idle, _) => ("Idle", SubagentState::Idle),
+    }
+}
+
+/// `ThreadRelationshipIcon`: the agent's provider mark in a 16-point slot (Lucide `bot` without
+/// one), its status dot in the slot's bottom right corner, ringed in the card's surface.
+fn relationship_icon(
+    app: &App,
+    agent: &InspectorAgent,
+    state: SubagentState,
+    palette: &Palette,
+) -> El {
+    let mark = crate::provider_icons::agent_mark(
+        &app.vm.settings.providers,
+        (
+            agent.driver.as_deref().unwrap_or_default(),
+            agent.provider_instance_id.as_deref().unwrap_or_default(),
+        ),
+        16.0,
+        palette,
+    )
+    .unwrap_or_else(|| row_icon(&icons::BOT, palette))
+    .key(format!("thread-details/agent/{}/mark", agent.thread_id));
+    let dot = crate::view::timeline::subagent_status_dot(
+        format!("thread-details/agent/{}/dot", agent.thread_id),
+        state,
+        8.0,
+        palette.popover,
+        palette,
+    );
+    // `bg-muted-foreground/45` for an idle or stopped agent.
+    let dot = if matches!(state, SubagentState::Idle | SubagentState::Stopped) {
+        dot.fill(palette.muted.alpha(palette.muted.a * 0.45))
+    } else {
+        dot
+    };
+    el().size(16.0, 16.0)
+        .center()
+        .child(mark)
+        .child(dot.pin(None, None, Some(-4.0), Some(-4.0)))
+}
+
+/// One agent of the lineage (`renderRelationshipRow`, `RemoteSubagentRow`): its provider's mark
+/// with its status dot, its title, and on the right how long it has run (`AgentElapsed
+/// compact`) or where it stands; a task in a linked environment says where (`on Boat · 2m`).
+/// A press opens its thread.
+fn agent_row(app: &App, agent: &InspectorAgent, palette: &Palette) -> El {
     let target = crate::view::links::ThreadLink {
         environment_id: agent.environment_id.clone(),
         thread_id: agent.thread_id.clone(),
     };
-    let (glyph_icon, ink) = match status_style(agent.status, palette) {
-        Some((glyph_icon, ink)) if agent.status != RowStatus::Done => (glyph_icon, ink),
-        _ => (&icons::BOT as &'static Icon, palette.muted),
+    let (label, state) = lineage_status(agent);
+    let failed = state == SubagentState::Failed;
+    let elapsed = agent
+        .elapsed_ms(app.now_ms)
+        .filter(|_| !failed)
+        .map(compact_elapsed);
+    let trailing = elapsed.unwrap_or_else(|| label.to_owned());
+    let trailing = match &agent.environment_label {
+        Some(environment) => format!("on {environment} · {trailing}"),
+        None => trailing,
     };
-    button_row(
-        &format!("thread-details/agent/{}", agent.thread_id),
-        &agent.title,
-        palette,
-    )
-    .help(format!("Open {}", agent.title))
-    .on_press(move |app: &mut App| app.open_thread_link(&target))
-    .child(glyph(glyph_icon, 16.0, ink))
-    .child(
-        text(agent.title.clone())
-            .font(TextStyle::new(14.0, 500.0).lh(16.0))
-            .color(palette.foreground.alpha(0.85))
-            .truncate()
-            .grow(1.0)
-            .min_w(0.0),
-    )
+    let key = format!("thread-details/agent/{}", agent.thread_id);
+    button_row(&key, &agent.title, palette)
+        .help(format!("Open {}", agent.title))
+        .on_press(move |app: &mut App| app.open_thread_link(&target))
+        .child(relationship_icon(app, agent, state, palette))
+        .child(
+            text(agent.title.clone())
+                .font(TextStyle::new(14.0, 500.0).lh(16.0))
+                .color(palette.foreground.alpha(0.85))
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(
+            text(trailing)
+                .key(format!("{key}/meta"))
+                .font(TextStyle::new(11.0, 400.0).lh(16.0))
+                .color(if failed { palette.error } else { palette.muted })
+                .font_features([(*b"tnum", 1)])
+                .truncate()
+                .max_w((row_width(true) - 40.0) / 2.0)
+                .shrink(),
+        )
 }
 
 /// `ThreadRelationshipsPanel`'s Lineage: its heading while an agent still runs, the agents that
@@ -540,12 +631,19 @@ fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El
                 .child(text(title).font(HEADING).color(palette.muted).truncate()),
         );
     }
-    unit = unit.children(active.into_iter().map(|agent| agent_row(agent, palette)));
+    unit = unit.children(
+        active
+            .into_iter()
+            .map(|agent| agent_row(app, agent, palette)),
+    );
     if !previous.is_empty() {
         let mut toggle = button_row(LINEAGE, "Previous agents", palette)
             .press_scale(1.0)
             .expanded(open)
-            .on_press(|app: &mut App| app.timeline_ui.toggle(LINEAGE))
+            .on_press_tx(|app: &mut App, tx: &mut rune::Tx| {
+                tx.motion_curve(crate::view::timeline::FOLD);
+                app.timeline_ui.toggle(LINEAGE);
+            })
             .child(row_icon(&icons::BOT, palette))
             .child(row_label("Previous agents", palette));
         let failed = previous
@@ -579,14 +677,18 @@ fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El
             ),
         );
         if open {
-            unit = unit.child(
+            unit = unit.child(motion::fold(
                 col()
                     .key("thread-details/lineage-list")
                     .role("list")
                     .label("Related threads")
                     .w_full()
-                    .children(previous.into_iter().map(|agent| agent_row(agent, palette))),
-            );
+                    .children(
+                        previous
+                            .into_iter()
+                            .map(|agent| agent_row(app, agent, palette)),
+                    ),
+            ));
         }
     }
     Some(unit)

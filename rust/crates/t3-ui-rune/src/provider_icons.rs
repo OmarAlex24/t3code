@@ -266,6 +266,49 @@ pub fn instance_mark(
     el().size(size, size).center().child(mark)
 }
 
+/// The drivers [`instance_mark`] draws in their own web colours.
+const INSTANCE_DRIVERS: [&str; 10] = [
+    "codex",
+    "opencode",
+    "claudeAgent",
+    "antigravity",
+    "kiro",
+    "muse",
+    "cursor",
+    "fx",
+    "pi",
+    "acpRegistry",
+];
+
+/// A subagent's mark (`EnvironmentSubagentAvatar`, `ThreadRelationshipIcon`): the provider
+/// instance it runs on as this client lists it, else its own `driver` unless that only labels a
+/// task in a linked environment (`remote`), else its `instance` id where that names a driver
+/// T3 Code knows (a linked environment's `pi`). `None` leaves the caller its Lucide `bot`.
+pub fn agent_mark(
+    providers: &[ProviderSummary],
+    (driver, instance): (&str, &str),
+    size: f32,
+    palette: &Palette,
+) -> Option<El> {
+    if let Some(provider) = providers
+        .iter()
+        .find(|provider| !instance.is_empty() && provider.instance_id == instance)
+    {
+        return Some(provider_mark(provider, size, palette).label(provider.label().to_owned()));
+    }
+    let kind = [driver, instance]
+        .into_iter()
+        .find(|kind| *kind != "remote" && brand(kind).is_some())?;
+    let mark = if INSTANCE_DRIVERS.contains(&kind) {
+        instance_mark(kind, kind, None, size, palette)
+    } else {
+        el().size(size, size)
+            .center()
+            .child(provider_glyph(kind, size, palette.foreground))
+    };
+    Some(mark.label(kind.to_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use rune::Icon;

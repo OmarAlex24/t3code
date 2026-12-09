@@ -864,6 +864,7 @@ mod tests {
                         id: format!("ask{turn}"),
                         text: format!("Question number {turn}"),
                         images: Vec::new(),
+                        at: None,
                     },
                     TimelineEntry::Assistant {
                         id: format!("reply{turn}"),
@@ -911,9 +912,9 @@ mod tests {
             .expect("a status");
         let agent = |id: &str, status: RowStatus| InspectorAgent {
             thread_id: id.into(),
-            environment_id: None,
             title: format!("Agent {id}"),
             status,
+            ..InspectorAgent::default()
         };
         InspectorModel {
             cwd: Some("/w/postplan".into()),
@@ -1365,6 +1366,403 @@ mod tests {
             close(rect(&runtime, "terminal")[3], 140.0),
             "no shorter than 140pt"
         );
+    }
+
+    /// Wave 8B's chat surfaces at 1440×900: a prompt's media above its bubble, a task delegated
+    /// to a linked environment in the timeline and the details card, and its failure notice.
+    pub(super) mod chat_polish {
+        use std::sync::Arc;
+
+        use rune::Runtime;
+        use t3_client_runtime::view_model::work_log::WorkIcon;
+        use t3_client_runtime::view_model::{
+            InspectorAgent, MessageImage, RemoteTask, RowStatus, SubagentCard, SubagentState,
+            TimelineEntry, ToolCard, ToolKind, ToolState,
+        };
+
+        use super::{close, conversation, inspector_model, rect, settle, shell, shows};
+        use crate::app::App;
+
+        pub const TITLE: &str = "Wave 8A — Automated Ferrum-Style UI Parity";
+
+        fn image(index: usize) -> MessageImage {
+            MessageImage {
+                id: format!("att_{index}"),
+                name: format!("screen-{index}.png"),
+                mime_type: "image/png".into(),
+                size_bytes: Some(33_000),
+                context_id: None,
+            }
+        }
+
+        pub fn ask(id: &str, images: usize, now: i64) -> TimelineEntry {
+            TimelineEntry::User {
+                id: id.into(),
+                text: "Match these screens 1:1 with Nightly".into(),
+                images: (1..=images).map(image).collect(),
+                at: Some(now - 3 * 60_000),
+            }
+        }
+
+        /// The task delegated to Boat, running on Pi there for `elapsed` milliseconds.
+        pub fn delegated(now: i64, elapsed: i64) -> SubagentCard {
+            SubagentCard {
+                id: "sub-8a".into(),
+                title: TITLE.into(),
+                driver: "remote".into(),
+                state: SubagentState::Running,
+                detail: None,
+                started_at: Some(now - elapsed),
+                completed_at: None,
+                child_thread_id: None,
+                provider_instance_id: "pi".into(),
+                remote: Some(RemoteTask {
+                    environment_id: "env-boat".into(),
+                    thread_id: "t-8a".into(),
+                    label: "Boat".into(),
+                }),
+            }
+        }
+
+        pub fn failed_notice() -> ToolCard {
+            ToolCard {
+                id: "notice-8a".into(),
+                kind: ToolKind::Notification,
+                label: format!("Delegated task \"{TITLE}\" failed"),
+                icon: WorkIcon::CircleAlert,
+                command: None,
+                path: None,
+                child_thread_id: None,
+                output: Vec::new(),
+                state: ToolState::Failed,
+                additions: None,
+                deletions: None,
+                exit_code: None,
+                diff: None,
+            }
+        }
+
+        /// The lineage: the task running on Boat, then fourteen previous agents, three failed.
+        pub fn agents(now: i64) -> Vec<InspectorAgent> {
+            let running = InspectorAgent {
+                thread_id: "t-8a".into(),
+                environment_id: Some("env-boat".into()),
+                title: TITLE.into(),
+                status: RowStatus::Working,
+                state: Some(SubagentState::Running),
+                driver: Some("remote".into()),
+                provider_instance_id: Some("pi".into()),
+                environment_label: Some("Boat".into()),
+                started_at: Some(now - 2 * 60_000 - 5_000),
+                completed_at: None,
+            };
+            let previous = (0..14).map(|index| InspectorAgent {
+                thread_id: format!("prev-{index}"),
+                title: format!("Wave {index}"),
+                status: if index < 3 {
+                    RowStatus::Failed
+                } else {
+                    RowStatus::Idle
+                },
+                state: Some(if index < 3 {
+                    SubagentState::Failed
+                } else {
+                    SubagentState::Completed
+                }),
+                driver: Some("codex".into()),
+                provider_instance_id: Some("codex".into()),
+                started_at: Some(now - 3_600_000),
+                completed_at: Some(now - 3_000_000),
+                ..InspectorAgent::default()
+            });
+            std::iter::once(running).chain(previous).collect()
+        }
+
+        /// The scene's conversation: the prompt with `images` images and a reply, the task, its
+        /// failure notice, and the folded run that answered it.
+        pub fn entries(images: usize, now: i64) -> Vec<TimelineEntry> {
+            vec![
+                ask("ask", images, now),
+                TimelineEntry::Assistant {
+                    id: "reply".into(),
+                    text: "Delegating the parity harness to Boat.".into(),
+                    streaming: false,
+                    at: Some(now - 170_000),
+                    source: None,
+                },
+                TimelineEntry::Subagent(delegated(now, 169_000)),
+                TimelineEntry::Tool(failed_notice()),
+                TimelineEntry::WorkedFor {
+                    id: "r2".into(),
+                    label: "Worked for 1m 58s".into(),
+                },
+                TimelineEntry::Tool(ToolCard {
+                    id: "read-log".into(),
+                    kind: ToolKind::Command,
+                    label: "Ran cat".into(),
+                    icon: WorkIcon::Terminal,
+                    state: ToolState::Done,
+                    ..failed_notice()
+                }),
+                TimelineEntry::Assistant {
+                    id: "answer".into(),
+                    text: "The delegated task failed; its log says the harness timed out.".into(),
+                    streaming: false,
+                    at: Some(now - 10_000),
+                    source: None,
+                },
+            ]
+        }
+
+        pub fn app(images: usize, now: i64) -> App {
+            let mut app = App::default();
+            let mut model = conversation(0);
+            model.entries = Arc::new(entries(images, now));
+            app.vm.conversation = Some(model);
+            let mut details = inspector_model();
+            details.agents = agents(now);
+            app.vm.inspector = Some(details);
+            app.ui.inspector_open = true;
+            app.now_ms = now;
+            app
+        }
+
+        fn scene(images: usize) -> Runtime<App> {
+            let mut runtime = shell(app(images, crate::app::now_ms()), (1440.0, 900.0));
+            settle(&mut runtime);
+            runtime
+        }
+
+        fn text_of(runtime: &Runtime<App>, key: &str) -> String {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .and_then(|element| element.text)
+                .unwrap_or_else(|| panic!("{key} is drawn"))
+        }
+
+        fn label_of(runtime: &Runtime<App>, key: &str) -> String {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .and_then(|element| element.label)
+                .unwrap_or_else(|| panic!("{key} is drawn"))
+        }
+
+        #[test]
+        fn prompt_media_sits_above_and_outside_its_bubble_in_nightlys_collage() {
+            for images in 1..=4 {
+                let runtime = scene(images);
+                let bubble = rect(&runtime, "turn/ask/bubble");
+                let media = if images == 1 {
+                    rect(&runtime, "turn/ask/image/att_1")
+                } else {
+                    rect(&runtime, "turn/ask/images")
+                };
+                assert!(
+                    media[1] + media[3] <= bubble[1] - 3.5,
+                    "{images}: the media sits above the bubble, 4pt clear: {media:?} {bubble:?}"
+                );
+                assert!(
+                    close(media[0] + media[2], bubble[0] + bubble[2]),
+                    "{images}: right-aligned with the bubble: {media:?} {bubble:?}"
+                );
+                let tiles: Vec<[f32; 4]> = (1..=images)
+                    .map(|index| rect(&runtime, &format!("turn/ask/image/att_{index}")))
+                    .collect();
+                for tile in &tiles {
+                    assert!(
+                        tile[1] + tile[3] <= bubble[1],
+                        "{images}: no image inside the bubble: {tile:?} {bubble:?}"
+                    );
+                }
+                let left = tiles.iter().map(|tile| tile[0]).fold(f32::MAX, f32::min);
+                assert!(
+                    close(left, media[0]),
+                    "{images}: no blank room left of the media: {left} {media:?}"
+                );
+                if images == 1 {
+                    assert!(
+                        close(media[3], 192.0),
+                        "a lone image is 12rem tall: {media:?}"
+                    );
+                } else {
+                    assert!(close(media[2], 320.0), "the collage is w-80: {media:?}");
+                }
+                if images == 4 {
+                    assert!(
+                        close(media[3], 193.0),
+                        "two 6rem rows and a hairline: {media:?}"
+                    );
+                    for (index, tile) in tiles.iter().enumerate() {
+                        let cell = |n: usize| f32::from(u8::try_from(n).expect("a few tiles"));
+                        let (column, row) = (cell(index % 2), cell(index / 2));
+                        assert!(
+                            close(tile[2], 159.5) && close(tile[3], 96.0),
+                            "2×2 equal tiles: {tile:?}"
+                        );
+                        assert!(
+                            close(tile[0], media[0] + column * 160.5)
+                                && close(tile[1], media[1] + row * 97.0),
+                            "tile {index} in its cell, a 1pt hairline apart: {tile:?} {media:?}"
+                        );
+                    }
+                }
+                let footer = rect(&runtime, "turn/ask/meta");
+                assert!(
+                    footer[1] >= bubble[1] + bubble[3] && footer[1] - (bubble[1] + bubble[3]) < 6.0,
+                    "{images}: the footer sits right under the bubble: {footer:?} {bubble:?}"
+                );
+                assert!(
+                    close(footer[0] + footer[2], bubble[0] + bubble[2] + 4.0)
+                        || footer[0] + footer[2] <= bubble[0] + bubble[2] + 0.5,
+                    "{images}: the footer ends at the bubble's edge: {footer:?} {bubble:?}"
+                );
+                let time = text_of(&runtime, "turn/ask/time");
+                assert!(
+                    time.ends_with(" AM") || time.ends_with(" PM"),
+                    "a clock time: {time}"
+                );
+                for action in ["turn/ask/copy", "turn/ask/link"] {
+                    assert!(
+                        runtime.presented(action).is_some(),
+                        "{action} is in the footer"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn the_lineage_names_the_running_task_s_provider_environment_and_age() {
+            let runtime = scene(4);
+            assert!(shows(&runtime, "Lineage · 1 running"));
+            assert_eq!(label_of(&runtime, "thread-details/agent/t-8a/mark"), "pi");
+            assert!(runtime.presented("thread-details/agent/t-8a/dot").is_some());
+            assert_eq!(
+                text_of(&runtime, "thread-details/agent/t-8a/meta"),
+                "on Boat · 2m"
+            );
+            let row = rect(&runtime, "thread-details/agent/t-8a");
+            let meta = rect(&runtime, "thread-details/agent/t-8a/meta");
+            assert!(
+                meta[0] + meta[2] <= row[0] + row[2] - 9.5,
+                "the age ends inside the row's padding: {meta:?} {row:?}"
+            );
+            assert!(shows(&runtime, "Previous agents"));
+            assert!(shows(&runtime, "3 failed"));
+            assert!(shows(&runtime, "14"));
+        }
+
+        #[test]
+        fn the_delegated_task_card_wears_pi_says_where_it_runs_and_opens() {
+            let runtime = scene(4);
+            assert_eq!(label_of(&runtime, "turn/sub-8a/mark"), "pi");
+            assert!(runtime.presented("turn/sub-8a/dot").is_some());
+            assert_eq!(text_of(&runtime, "turn/sub-8a/environment"), "on Boat");
+            let elapsed = text_of(&runtime, "turn/sub-8a/elapsed");
+            assert!(
+                elapsed.starts_with("2m ") && elapsed.ends_with('s'),
+                "a live `2m 49s`: {elapsed}"
+            );
+            let chevron = rect(&runtime, "turn/sub-8a/chevron");
+            let card = rect(&runtime, "turn/sub-8a");
+            assert!(
+                close(chevron[0] + chevron[2], card[0] + card[2] - 8.0),
+                "the chevron trails the card: {chevron:?} {card:?}"
+            );
+        }
+
+        /// The scene at 1440×900 in both appearances, the pointer over the prompt so its footer
+        /// shows, with real screenshots decoded into the collage: `T3_CHAT_PNG_DIR=... cargo
+        /// test -p t3-ui-rune --lib chat_polish_pngs -- --ignored`.
+        #[test]
+        #[ignore = "renders PNGs for review"]
+        fn chat_polish_pngs() {
+            let dir = std::path::PathBuf::from(
+                std::env::var("T3_CHAT_PNG_DIR").expect("T3_CHAT_PNG_DIR"),
+            );
+            std::fs::create_dir_all(&dir).expect("the output directory");
+            let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+            let shots: Vec<Vec<u8>> = [
+                "docs/internals/images/mobile-layers.png",
+                "docs/internals/images/mobile-workspace-split.png",
+                "assets/nightly/nightly-universal-1024.png",
+                "assets/dev/blueprint-universal-1024.png",
+            ]
+            .iter()
+            .map(|path| std::fs::read(repo.join(path)).expect("a screenshot"))
+            .collect();
+            let source: Arc<crate::favicons::Source> = Arc::new(move |key: &str| {
+                let index: usize = key.strip_prefix("att_")?.parse().ok()?;
+                shots.get(index.checked_sub(1)?).cloned()
+            });
+            let cache = Arc::new(crate::favicons::FaviconCache::sized(
+                source,
+                Arc::new(|| {}),
+                crate::favicons::ATTACHMENT_SIDE,
+                t3_client_runtime::commands::MAX_IMAGE_BYTES,
+            ));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while (1..=4).any(|index| cache.image(&format!("att_{index}")).is_none()) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the screenshots decode"
+                );
+                std::thread::yield_now();
+            }
+            let script = dir.join("hover-prompt.json");
+            std::fs::write(
+                &script,
+                r#"[{"t": 0.1, "type": "move", "key": "turn/ask/bubble"}]"#,
+            )
+            .expect("the script");
+            for theme in ["light", "dark"] {
+                let png = dir.join(format!("chat-polish-1440x900-{theme}.png"));
+                let argv = vec![
+                    "--script".to_owned(),
+                    script.display().to_string(),
+                    "--at".to_owned(),
+                    "1.0".to_owned(),
+                    "--snap".to_owned(),
+                    png.display().to_string(),
+                    "--size".to_owned(),
+                    "1440x900".to_owned(),
+                    "--scale".to_owned(),
+                    "1".to_owned(),
+                    "--theme".to_owned(),
+                    theme.to_owned(),
+                ];
+                let cache = Arc::clone(&cache);
+                crate::app()
+                    .init(move || {
+                        let mut app = app(4, crate::app::now_ms());
+                        app.attachment_images = Some(cache);
+                        app
+                    })
+                    .args(argv)
+                    .try_run()
+                    .expect("a render");
+            }
+        }
+
+        #[test]
+        fn a_failed_delegated_task_shows_its_notice_above_the_run_it_woke() {
+            let runtime = scene(4);
+            let words = format!("Delegated task \"{TITLE}\" failed");
+            assert!(shows(&runtime, &words), "the notice is in sight");
+            let notice = rect(&runtime, "tool/notice-8a");
+            let worked = rect(&runtime, "worked/r2/toggle");
+            assert!(
+                notice[1] + notice[3] <= worked[1],
+                "the notice sits above `Worked for 1m 58s`: {notice:?} {worked:?}"
+            );
+            assert!(
+                runtime.presented("tool/read-log").is_none(),
+                "the run's own work stays folded"
+            );
+        }
     }
 }
 

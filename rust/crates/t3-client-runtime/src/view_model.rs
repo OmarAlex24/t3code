@@ -262,7 +262,7 @@ pub fn project_monogram(name: &str) -> String {
 }
 
 /// What a thread row's status slot says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RowStatus {
     /// A run is preparing, queued or running.
     Working,
@@ -275,6 +275,7 @@ pub enum RowStatus {
     /// The last run failed.
     Failed,
     /// Nothing to report: the row shows its age.
+    #[default]
     Idle,
 }
 
@@ -556,6 +557,36 @@ pub struct SubagentCard {
     pub completed_at: Option<i64>,
     /// The local thread it runs in, which a press opens.
     pub child_thread_id: Option<String>,
+    /// The provider instance it runs on; for a task in a linked environment, the instance there.
+    pub provider_instance_id: String,
+    /// The linked environment a delegated task runs in (`remoteChild`), else `None`.
+    pub remote: Option<RemoteTask>,
+}
+
+/// Where a task delegated to a linked environment runs (`OrchestrationV2RemoteTaskChild`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteTask {
+    /// The environment it runs in.
+    pub environment_id: String,
+    /// Its thread there.
+    pub thread_id: String,
+    /// The environment's name (`on Boat`).
+    pub label: String,
+}
+
+impl RemoteTask {
+    fn of(record: &Value) -> Option<Self> {
+        let remote = record.get("remoteChild")?;
+        let environment_id = str_field(remote, "environmentId")?.to_owned();
+        Some(Self {
+            thread_id: str_field(remote, "threadId")?.to_owned(),
+            label: str_field(remote, "label")
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .map_or_else(|| environment_id.clone(), str::to_owned),
+            environment_id,
+        })
+    }
 }
 
 impl SubagentCard {
@@ -729,6 +760,8 @@ pub enum TimelineEntry {
         text: String,
         /// The images it carried (`attachments` of type `image`).
         images: Vec<MessageImage>,
+        /// When it was sent, in Unix milliseconds (`createdAt`).
+        at: Option<i64>,
     },
     /// An assistant reply.
     Assistant {
@@ -907,7 +940,7 @@ pub struct InspectorModel {
 }
 
 /// A subagent the open thread started.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InspectorAgent {
     /// Its thread.
     pub thread_id: String,
@@ -917,9 +950,34 @@ pub struct InspectorAgent {
     pub title: String,
     /// Where it stands.
     pub status: RowStatus,
+    /// Its subagent record's own status, when the thread's projection holds one.
+    pub state: Option<SubagentState>,
+    /// The provider driver it runs on (`remote` for a task in a linked environment).
+    pub driver: Option<String>,
+    /// The provider instance it runs on; for a task in a linked environment, the instance there.
+    pub provider_instance_id: Option<String>,
+    /// The linked environment's name (`remoteChild.label`) for a task that runs there.
+    pub environment_label: Option<String>,
+    /// When its record says it started, in Unix milliseconds.
+    pub started_at: Option<i64>,
+    /// When its record says it ended, in Unix milliseconds.
+    pub completed_at: Option<i64>,
 }
 
 impl InspectorAgent {
+    /// `deriveSubagentElapsedMs` over its record: how long it has run (to `now_ms` while
+    /// active), or `None` without a start.
+    #[must_use]
+    pub fn elapsed_ms(&self, now_ms: i64) -> Option<i64> {
+        let start = self.started_at?;
+        let end = if self.state.is_none_or(SubagentState::active) && self.is_active() {
+            now_ms
+        } else {
+            self.completed_at?
+        };
+        Some((end - start).max(0))
+    }
+
     /// Whether it has not finished (`isFinishedAgentStatus`); the rest are previous agents.
     #[must_use]
     pub fn is_active(&self) -> bool {
@@ -1205,6 +1263,8 @@ fn subagent_card(id: String, item: &Value) -> TimelineEntry {
         started_at: at("startedAt"),
         completed_at: at("completedAt"),
         child_thread_id: text("childThreadId").map(str::to_owned),
+        provider_instance_id: text("providerInstanceId").unwrap_or_default().to_owned(),
+        remote: RemoteTask::of(item),
     })
 }
 
@@ -1234,16 +1294,13 @@ fn timeline_entry(
             id,
             text: text_of(item, &["text"]).unwrap_or_default(),
             images: message_images(item),
+            at: subagent_millis(item, "createdAt"),
         },
         "assistant_message" => TimelineEntry::Assistant {
             id,
             text: text_of(item, &["text"]).unwrap_or_default(),
             streaming: item.get("streaming").and_then(Value::as_bool) == Some(true),
-            at: item
-                .get("updatedAt")
-                .and_then(Value::as_str)
-                .and_then(|raw| t3_contracts::DateTimeUtc::parse(raw).ok())
-                .map(t3_contracts::DateTimeUtc::epoch_millis),
+            at: subagent_millis(item, "updatedAt"),
             source: reply_source(item),
         },
         "reasoning" => TimelineEntry::Reasoning {
@@ -1385,7 +1442,10 @@ pub fn timeline_from_items(
         {
             described.insert(request_id.clone());
         }
+        // A prompt or a notification starts the response (`timelineEntryStartsResponse`), so the
+        // run's "Worked for" comes after it.
         if !matches!(entry, TimelineEntry::User { .. })
+            && !is_notification(&entry)
             && let Some(run_id) = item.get("runId").and_then(Value::as_str)
             && let Some((run_id, worked)) = runs.iter().find(|(id, _)| id == run_id)
             && announced.insert(run_id.as_str())
@@ -1403,6 +1463,11 @@ pub fn timeline_from_items(
             .map(TimelineEntry::Approval),
     );
     entries
+}
+
+/// Background work reporting back (`itemType === "notification"`).
+fn is_notification(entry: &TimelineEntry) -> bool {
+    matches!(entry, TimelineEntry::Tool(card) if card.kind == ToolKind::Notification)
 }
 
 fn title_case(text: &str) -> String {
@@ -1621,7 +1686,7 @@ fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-/// A subagent record's instant `key` in epoch milliseconds.
+/// A record's instant `key` (a subagent's, a turn item's) in epoch milliseconds.
 fn subagent_millis(subagent: &Value, key: &str) -> Option<i64> {
     let raw = subagent.get(key)?.as_str()?;
     t3_contracts::DateTimeUtc::parse(raw)
@@ -1671,6 +1736,19 @@ fn latest_subagents(subagents: &[Value]) -> Vec<&Value> {
     latest
 }
 
+/// What a subagent record says of the agent beyond its row: its own status, provider and
+/// timing.
+fn record_facts(subagent: &Value) -> InspectorAgent {
+    InspectorAgent {
+        state: Some(SubagentState::from_wire(str_field(subagent, "status"))),
+        driver: str_field(subagent, "driver").map(str::to_owned),
+        provider_instance_id: str_field(subagent, "providerInstanceId").map(str::to_owned),
+        started_at: subagent_millis(subagent, "startedAt"),
+        completed_at: subagent_millis(subagent, "completedAt"),
+        ..InspectorAgent::default()
+    }
+}
+
 /// The tasks a thread delegated to linked environments (`remoteChild`): no thread here.
 fn remote_agents(subagents: &[Value]) -> impl Iterator<Item = InspectorAgent> + '_ {
     subagents.iter().filter_map(|subagent| {
@@ -1678,15 +1756,18 @@ fn remote_agents(subagents: &[Value]) -> impl Iterator<Item = InspectorAgent> + 
         if str_field(subagent, "childThreadId").is_some() {
             return None;
         }
+        let task = RemoteTask::of(subagent)?;
         Some(InspectorAgent {
-            thread_id: str_field(remote, "threadId")?.to_owned(),
-            environment_id: str_field(remote, "environmentId").map(str::to_owned),
             title: agent_title(
                 str_field(remote, "title")
                     .or_else(|| str_field(subagent, "title"))
                     .or_else(|| str_field(remote, "label")),
             ),
             status: subagent_status(str_field(subagent, "status").unwrap_or_default()),
+            environment_label: Some(task.label),
+            thread_id: task.thread_id,
+            environment_id: Some(task.environment_id),
+            ..record_facts(subagent)
         })
     })
 }
@@ -1713,9 +1794,11 @@ fn inspector_agents(store: &ClientStore, thread_id: &str) -> Vec<InspectorAgent>
         .map(|thread| {
             let agent = InspectorAgent {
                 thread_id: thread.id.as_str().to_owned(),
-                environment_id: None,
                 title: agent_title(Some(&thread.title)),
                 status: row_status(thread),
+                provider_instance_id: ModelSelection::from_wire(&thread.model_selection)
+                    .map(|selection| selection.instance_id),
+                ..InspectorAgent::default()
             };
             (agent, Some(thread.created_at.epoch_millis()))
         })
@@ -1734,18 +1817,27 @@ fn inspector_agents(store: &ClientStore, thread_id: &str) -> Vec<InspectorAgent>
             if matches!(status, RowStatus::Working | RowStatus::Waiting) {
                 agent.status = status;
             }
+            let facts = record_facts(subagent);
+            agent.state = facts.state;
+            agent.driver = facts.driver;
+            agent.provider_instance_id = agent
+                .provider_instance_id
+                .take()
+                .or(facts.provider_instance_id);
+            agent.started_at = facts.started_at;
+            agent.completed_at = facts.completed_at;
             continue;
         }
         let shell = shells.get(child);
         let agent = InspectorAgent {
             thread_id: child.to_owned(),
-            environment_id: None,
             title: agent_title(
                 shell
                     .map(|thread| thread.title.as_str())
                     .or_else(|| str_field(subagent, "title")),
             ),
             status: shell.map_or(status, |thread| row_status(thread)),
+            ..record_facts(subagent)
         };
         rows.push((agent, subagent_started(subagent)));
     }

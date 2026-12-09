@@ -1314,6 +1314,9 @@ fn previous_agents_come_from_the_projection_when_the_shell_omits_idle_children()
     remote["remoteChild"] = json!({
         "environmentId": "env-vps", "threadId": "remote-thread", "label": "vps", "title": "Audit"
     });
+    remote["driver"] = json!("remote");
+    remote["providerInstanceId"] = json!("pi");
+    remote["completedAt"] = json!("2026-12-07T12:32:30.000Z");
     projection.subagents.push(remote);
     store.set_projection(projection);
     let ui = UiState {
@@ -1347,4 +1350,102 @@ fn previous_agents_come_from_the_projection_when_the_shell_omits_idle_children()
     assert_eq!(last.thread_id, "remote-thread");
     assert_eq!(last.environment_id.as_deref(), Some("env-vps"));
     assert_eq!(last.title, "Audit");
+    assert_eq!(
+        (
+            last.environment_label.as_deref(),
+            last.driver.as_deref(),
+            last.provider_instance_id.as_deref(),
+            last.state,
+            last.elapsed_ms(0),
+        ),
+        (
+            Some("vps"),
+            Some("remote"),
+            Some("pi"),
+            Some(SubagentState::Completed),
+            Some(150_000)
+        ),
+        "a delegated task names where it runs, its provider there and how long it ran"
+    );
+    assert_eq!(agents[0].state, Some(SubagentState::Completed));
+    assert_eq!(agents[0].environment_label, None, "a local child runs here");
+}
+
+#[test]
+fn a_notification_starts_its_response_above_the_run_it_wakes() {
+    let items = vec![
+        json!({"id": "u1", "type": "user_message", "runId": "r1", "text": "Delegate it",
+               "createdAt": "2026-12-07T12:49:00.000Z"}),
+        json!({"id": "s1", "type": "subagent", "runId": "r1", "status": "failed",
+               "title": "Wave 8A", "driver": "remote", "providerInstanceId": "pi",
+               "childThreadId": null, "startedAt": "2026-12-07T12:49:10.000Z",
+               "completedAt": "2026-12-07T12:52:00.000Z",
+               "remoteChild": {"environmentId": "env-boat", "threadId": "t-8a", "label": "Boat"}}),
+        json!({"id": "a1", "type": "assistant_message", "runId": "r1", "text": "Delegated."}),
+        json!({"id": "n1", "type": "notification", "runId": "r2", "outcome": "failed",
+               "summary": "Delegated task \"Wave 8A\" failed",
+               "source": {"kind": "delegated_task", "taskIds": ["s1"]}}),
+        json!({"id": "c2", "type": "command_execution", "runId": "r2", "status": "completed",
+               "input": "git status", "exitCode": 0}),
+        json!({"id": "a2", "type": "assistant_message", "runId": "r2", "text": "It failed."}),
+    ];
+    let runs = [("r1".into(), 30_000), ("r2".into(), 118_000)];
+    let entries = timeline_from_items(&items, &runs, &[], None);
+    let order: Vec<&str> = entries
+        .iter()
+        .map(|entry| match entry {
+            TimelineEntry::User { .. } => "user",
+            TimelineEntry::WorkedFor { label, .. } => label.as_str(),
+            TimelineEntry::Tool(card) if card.kind == ToolKind::Notification => card.label.as_str(),
+            TimelineEntry::Tool(_) => "tool",
+            TimelineEntry::Subagent(_) => "subagent",
+            TimelineEntry::Assistant { .. } => "reply",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "user",
+            "Worked for 30s",
+            "subagent",
+            "reply",
+            "Delegated task \"Wave 8A\" failed",
+            "Worked for 1m 58s",
+            "tool",
+            "reply"
+        ],
+        "the notice heads the run it woke, above that run's Worked for"
+    );
+    let TimelineEntry::Tool(notice) = &entries[4] else {
+        panic!("the notice");
+    };
+    assert_eq!(
+        (notice.state, notice.icon),
+        (ToolState::Failed, work_log::WorkIcon::CircleAlert)
+    );
+    let TimelineEntry::User { at, .. } = &entries[0] else {
+        panic!("the prompt");
+    };
+    assert_eq!(
+        *at,
+        Some(
+            DateTimeUtc::parse("2026-12-07T12:49:00.000Z")
+                .unwrap()
+                .epoch_millis()
+        ),
+        "a prompt keeps when it was sent"
+    );
+    let TimelineEntry::Subagent(task) = &entries[2] else {
+        panic!("the delegated task");
+    };
+    assert_eq!(task.provider_instance_id, "pi");
+    assert_eq!(
+        task.remote,
+        Some(RemoteTask {
+            environment_id: "env-boat".into(),
+            thread_id: "t-8a".into(),
+            label: "Boat".into(),
+        })
+    );
 }

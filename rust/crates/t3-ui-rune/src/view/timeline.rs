@@ -25,6 +25,7 @@ use t3_client_runtime::view_model::{
 
 use crate::app::{App, UiCommand};
 use crate::icons;
+use crate::motion;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
 use crate::view::links;
@@ -642,6 +643,17 @@ fn environment_id(app: &App) -> String {
         .unwrap_or_default()
 }
 
+/// The workspace root of the open thread's project.
+fn open_project_root(app: &App) -> Option<String> {
+    let thread_id = &app.vm.conversation.as_ref()?.thread_id;
+    app.store.read(|state| {
+        let thread = state.thread_or_archived(thread_id)?;
+        state
+            .project(thread.project_id.as_ref())
+            .map(|project| project.workspace_root.to_string())
+    })
+}
+
 /// The current title of the thread `link` names, when it is one of this environment's.
 fn thread_title(app: &App, link: &links::ThreadLink, environment: &str) -> Option<String> {
     let here = link
@@ -683,6 +695,7 @@ fn wire_links(
     let image_glyph = rasterize(&icons::IMAGE, image_ink);
     let unresolved_glyph = rasterize(&icons::CIRCLE_DASHED, text_ink);
     let (store, favicons) = (app.store.clone(), app.favicons.clone());
+    let (here, open_root) = (environment_id(app), open_project_root(app));
     let (attachments, thumbnails) = (
         app.attachment_images.clone(),
         std::sync::Arc::clone(&app.chip_thumbnails),
@@ -735,12 +748,22 @@ fn wire_links(
                 return Some(glyph);
             }
             let link = links::parse_thread_link(url)?;
-            let root = store.read(|state| {
-                let thread = state.thread_or_archived(&link.thread_id)?;
-                state
-                    .project(thread.project_id.as_ref())
-                    .map(|project| project.workspace_root.to_string())
-            });
+            let root = store
+                .read(|state| {
+                    let thread = state.thread_or_archived(&link.thread_id)?;
+                    state
+                        .project(thread.project_id.as_ref())
+                        .map(|project| project.workspace_root.to_string())
+                })
+                .or_else(|| {
+                    // A thread on another machine this client doesn't hold, such as a task this
+                    // thread delegated there, wears the open thread's project favicon.
+                    let elsewhere = link
+                        .environment_id
+                        .as_deref()
+                        .is_some_and(|linked| !here.is_empty() && linked != here);
+                    elsewhere.then(|| open_root.clone()).flatten()
+                });
             let favicon = root.and_then(|root| favicons.as_ref()?.image(&root));
             Some(favicon.as_ref().unwrap_or(&glyph).pixels().clone())
         })
@@ -811,104 +834,272 @@ fn open_link(app: &mut App, url: &str, tx: &mut Tx) {
     }
 }
 
-/// The user's turn: `max-w-[80%] rounded-2xl bg-message p-3`, right-aligned, its Markdown
-/// (`UserMessageBody`) sizing the bubble, so a short prompt stays a snug bubble.
+/// The user's turn (`UserMessageRow`): right-aligned, the images it carried in their own rounded
+/// shape above the bubble (`mediaAboveText`), then the `max-w-[80%] rounded-2xl bg-message p-3`
+/// bubble its Markdown sizes, its top-right corner tightened under the media, and the footer the
+/// pointer reveals: when it was sent, Copy, and the prompt's link. Images sent without words show
+/// alone, without a bubble (`mediaOnly`).
 fn user_turn(
     app: &App,
     id: &str,
-    body: &str,
-    images: &[MessageImage],
+    (body, images, at): (&str, &[MessageImage], Option<i64>),
     kit: &Kit,
     palette: &Palette,
 ) -> El {
-    let mut bubble = col()
-        .key(format!("turn/{id}/bubble"))
-        .max_w(palette.tuning.chat_max_width_pt * 0.8)
-        .min_w(0.0)
-        .padding(12.0)
-        .gap(8.0)
-        .radius(16.0)
-        .fill(palette.message);
-    if !images.is_empty() {
-        bubble = bubble.child(message_images(app, id, images, palette));
-    }
-    if !body.is_empty() || images.is_empty() {
-        let body = links::context_chip_markdown(body, images);
-        bubble = bubble.child(
-            chat_markdown(
-                app,
-                id,
-                &body,
-                false,
-                Voice::User,
-                palette.message_foreground,
-                kit,
-                palette,
-            )
-            .min_w(0.0),
-        );
-    }
-    col()
+    let lane = palette.tuning.chat_max_width_pt * 0.8;
+    let media_only = !images.is_empty() && body.trim().is_empty();
+    let mut turn = col()
         .key(format!("turn/{id}"))
         .w_full()
         .items_end()
-        .child(bubble)
+        .gap(4.0)
+        .hover_group();
+    if !images.is_empty() {
+        turn = turn.child(
+            row()
+                .key(format!("turn/{id}/media"))
+                .max_w(lane)
+                .justify_end()
+                .child(message_media(app, id, images, !media_only, lane, palette)),
+        );
+    }
+    if !media_only {
+        let body = links::context_chip_markdown(body, images);
+        let top_right = if images.is_empty() {
+            MEDIA_RADIUS
+        } else {
+            MEDIA_TIGHT_RADIUS
+        };
+        turn = turn.child(
+            col()
+                .key(format!("turn/{id}/bubble"))
+                .max_w(lane)
+                .min_w(0.0)
+                .padding(12.0)
+                .corners([MEDIA_RADIUS, top_right, MEDIA_RADIUS, MEDIA_RADIUS])
+                .fill(palette.message)
+                .child(
+                    chat_markdown(
+                        app,
+                        id,
+                        &body,
+                        false,
+                        Voice::User,
+                        palette.message_foreground,
+                        kit,
+                        palette,
+                    )
+                    .min_w(0.0),
+                ),
+        );
+    }
+    turn.child(user_meta(app, id, body, at, palette).max_w(lane).pr(4.0))
 }
 
-/// A lone image's width in a prompt bubble; it keeps its own shape.
-const LONE_IMAGE_WIDTH: f32 = 240.0;
-/// The side of each square tile when a prompt carries several images.
-const IMAGE_TILE: f32 = 120.0;
+/// The user turn's footer (`messageActions`): when it was sent (`formatDayAwareTimestamp`), Copy,
+/// and Copy prompt link while the prompt fits one, revealed under the pointer.
+fn user_meta(app: &App, id: &str, body: &str, at: Option<i64>, palette: &Palette) -> El {
+    let copy_button = |owner: String, key: String, label: &str, glyph_icon, text: String| {
+        let copied = app.timeline_ui.copied_in(&owner).is_some();
+        footer_action(
+            key,
+            if copied { "Copied" } else { label },
+            if copied { &icons::CHECK } else { glyph_icon },
+            if copied {
+                palette.primary
+            } else {
+                palette.muted
+            },
+            palette,
+        )
+        .on_press_tx(move |app: &mut App, tx: &mut Tx| {
+            tx.copy(text.clone());
+            app.timeline_ui.mark_copied(&owner, 0, tx.clock());
+            tx.wake_after(Duration::from_secs_f64(COPIED_FOR));
+        })
+    };
+    let copy = (!body.trim().is_empty()).then(|| {
+        copy_button(
+            format!("{id}/message"),
+            format!("turn/{id}/copy"),
+            "Copy message",
+            &COPY,
+            body.to_owned(),
+        )
+    });
+    let link = links::prompt_link(body).map(|link| {
+        copy_button(
+            format!("{id}/prompt-link"),
+            format!("turn/{id}/link"),
+            "Copy prompt link",
+            &icons::LINK,
+            link,
+        )
+    });
+    motion::reveal(
+        row()
+            .key(format!("turn/{id}/meta"))
+            .w_full()
+            .justify_end()
+            .gap(8.0)
+            .center_y()
+            .children(at.map(|at| {
+                text(clock_label(at, app.now_ms, None))
+                    .key(format!("turn/{id}/time"))
+                    .font(type_::SMALL)
+                    .color(palette.muted)
+                    .font_features([(*b"tnum", 1)])
+            }))
+            .child(row().gap(2.0).center_y().children(copy).children(link)),
+    )
+}
 
-/// The images a prompt carried, above its text: a lone one at its own shape, several as square
-/// tiles, each rounded in an `--border` hairline; a `[🖼 name]` chip while one loads or when it
-/// can't be shown.
-fn message_images(app: &App, id: &str, images: &[MessageImage], palette: &Palette) -> El {
-    let lone = images.len() == 1;
-    let tile = |image: &MessageImage| {
-        let key = format!("turn/{id}/image/{}", image.id);
-        let decoded = app
-            .attachment_images
+/// `rounded-2xl`: the bubble's and the media's corners.
+const MEDIA_RADIUS: f32 = 16.0;
+/// `rounded-*-md`: the corners where the media meets the bubble.
+const MEDIA_TIGHT_RADIUS: f32 = 6.0;
+/// A lone image's height (`h-48`); it keeps its own shape, at least `min-w-24` wide.
+const LONE_IMAGE_HEIGHT: f32 = 192.0;
+/// The collage's width (`w-80`).
+const COLLAGE_WIDTH: f32 = 320.0;
+/// The collage's row height (`auto-rows-[6rem]`), doubled for two images (`12rem`).
+const COLLAGE_ROW: f32 = 96.0;
+/// The hairline between collage tiles (`gap-px`).
+const COLLAGE_GAP: f32 = 1.0;
+
+/// `MEDIA_EDGE_CLASS_NAME`'s inset ring and the collage's hairlines (`bg-black/9`,
+/// `dark:bg-white/12`).
+fn media_edge(palette: &Palette) -> Color {
+    if palette.dark {
+        Color::WHITE.alpha(0.12)
+    } else {
+        Color::BLACK.alpha(0.09)
+    }
+}
+
+/// Each collage tile's `[x, y, w, h]` inside a collage `width` wide: two side by side twelve
+/// rems tall; three as a tall first beside two stacked (`grid-cols-[3fr_2fr]`); more in pairs
+/// six rems tall, an odd last one spanning both columns. One hairline parts every tile.
+#[must_use]
+pub fn collage_tiles(count: usize, width: f32) -> Vec<[f32; 4]> {
+    let half = (width - COLLAGE_GAP) / 2.0;
+    match count {
+        0 | 1 => Vec::new(),
+        2 => vec![
+            [0.0, 0.0, half, 2.0 * COLLAGE_ROW],
+            [half + COLLAGE_GAP, 0.0, half, 2.0 * COLLAGE_ROW],
+        ],
+        3 => {
+            let lead = (width - COLLAGE_GAP) * 0.6;
+            let side = width - COLLAGE_GAP - lead;
+            let short = COLLAGE_ROW - COLLAGE_GAP / 2.0;
+            vec![
+                [0.0, 0.0, lead, 2.0 * COLLAGE_ROW],
+                [lead + COLLAGE_GAP, 0.0, side, short],
+                [lead + COLLAGE_GAP, short + COLLAGE_GAP, side, short],
+            ]
+        }
+        _ => {
+            let (mut tiles, mut y) = (Vec::with_capacity(count), 0.0);
+            for index in 0..count {
+                if index % 2 == 1 {
+                    tiles.push([half + COLLAGE_GAP, y, half, COLLAGE_ROW]);
+                    y += COLLAGE_ROW + COLLAGE_GAP;
+                } else if index == count - 1 {
+                    tiles.push([0.0, y, width, COLLAGE_ROW]);
+                } else {
+                    tiles.push([0.0, y, half, COLLAGE_ROW]);
+                }
+            }
+            tiles
+        }
+    }
+}
+
+/// The images a prompt carried (`mediaBlock` standing on its own): a lone one at its own shape,
+/// several in one rounded collage split by hairlines, each tile cropped to fill it; the bottom
+/// right corner tightens when the bubble follows (`rounded-br-md`). An image that has not
+/// decoded shows its name on the background (`bg-background/70`).
+fn message_media(
+    app: &App,
+    id: &str,
+    images: &[MessageImage],
+    above_text: bool,
+    lane: f32,
+    palette: &Palette,
+) -> El {
+    let bottom_right = if above_text {
+        MEDIA_TIGHT_RADIUS
+    } else {
+        MEDIA_RADIUS
+    };
+    let radii = [MEDIA_RADIUS, MEDIA_RADIUS, bottom_right, MEDIA_RADIUS];
+    let decoded = |image: &MessageImage| {
+        app.attachment_images
             .as_ref()
-            .and_then(|cache| cache.image(&image.id));
-        let Some(decoded) = decoded else {
-            return row()
-                .key(key)
-                .label(image.name.clone())
-                .h(28.0)
-                .px(8.0)
-                .gap(6.0)
-                .center_y()
-                .radius(8.0)
-                .fill(palette.background.alpha(0.6))
-                .child(glyph(&icons::IMAGE, 14.0, palette.muted))
-                .child(
-                    text(image.name.clone())
-                        .font(type_::BODY)
-                        .color(palette.message_foreground)
-                        .truncate(),
-                );
-        };
+            .and_then(|cache| cache.image(&image.id))
+    };
+    let name = |image: &MessageImage| {
+        text(image.name.clone())
+            .font(TextStyle::new(11.0, 400.0).lh(16.0))
+            .color(palette.muted.alpha(palette.muted.a * 0.7))
+            .align(Align::Center)
+            .wrap_anywhere()
+    };
+    if let [image] = images {
         let shown = el()
-            .key(key)
+            .key(format!("turn/{id}/image/{}", image.id))
             .role("img")
             .label(image.name.clone())
-            .radius(8.0)
-            .border(1.0, palette.border.alpha(0.8));
-        if lone {
-            shown.w(LONE_IMAGE_WIDTH).pixels(decoded.pixels())
-        } else {
-            shown
-                .size(IMAGE_TILE, IMAGE_TILE)
-                .pixels_fit(decoded.pixels(), rune::SurfaceFit::Fill)
-        }
-    };
-    row()
+            .corners(radii)
+            .clip_corners(radii)
+            .border(1.0, media_edge(palette));
+        return match decoded(image) {
+            Some(decoded) => shown
+                .h(LONE_IMAGE_HEIGHT)
+                .min_w(96.0)
+                .max_w(lane)
+                .pixels_fit(decoded.pixels(), rune::SurfaceFit::Fit),
+            None => shown
+                .size(256.0_f32.min(lane), LONE_IMAGE_HEIGHT)
+                .fill(palette.background.alpha(0.7))
+                .center()
+                .px(8.0)
+                .child(name(image)),
+        };
+    }
+    let width = COLLAGE_WIDTH.min(lane);
+    let tiles = collage_tiles(images.len(), width);
+    let height = tiles.iter().map(|[_, y, _, h]| y + h).fold(0.0, f32::max);
+    let mut collage = el()
         .key(format!("turn/{id}/images"))
-        .gap(4.0)
-        .flex_wrap()
-        .justify_end()
-        .children(images.iter().map(tile))
+        .role("group")
+        .label(format!("{} images", images.len()))
+        .size(width, height)
+        .fill(media_edge(palette))
+        .corners(radii)
+        .clip_corners(radii);
+    for (image, [x, y, w, h]) in images.iter().zip(tiles) {
+        let tile = el()
+            .key(format!("turn/{id}/image/{}", image.id))
+            .role("img")
+            .label(image.name.clone())
+            .absolute(x, y)
+            .size(w, h)
+            .fill(palette.background);
+        collage = collage.child(match decoded(image) {
+            Some(decoded) => tile.pixels_fit(decoded.pixels(), rune::SurfaceFit::Fill),
+            None => tile.center().px(8.0).child(name(image)),
+        });
+    }
+    collage.child(
+        el().key(format!("turn/{id}/images/edge"))
+            .a11y_hidden()
+            .absolute(0.0, 0.0)
+            .size(width, height)
+            .corners(radii)
+            .border(1.0, media_edge(palette)),
+    )
 }
 
 /// `TurnFoldTimelineRow`: "Worked for …" over a finished turn's folded work, muted until the
@@ -1004,11 +1195,9 @@ fn assistant_turn(
     if !meta || streaming || body.trim().is_empty() {
         return turn;
     }
-    turn.child(
-        reply_meta(app, id, body, (at, source), palette)
-            .mt(6.0)
-            .group_opacity(0.0, 1.0),
-    )
+    turn.child(motion::reveal(
+        reply_meta(app, id, body, (at, source), palette).mt(6.0),
+    ))
 }
 
 /// A reply footer's button (`Button size="xs"` around a `size-3` glyph): 24 points tall, its
@@ -1195,8 +1384,62 @@ fn subagent_dot(state: SubagentState, palette: &Palette) -> Color {
     }
 }
 
-/// `SubagentTimelineLink`: the agent's avatar with its status dot, its title over its result or
-/// progress, the status, how long it ran, and a chevron when its thread opens here.
+/// A subagent's status dot (`STATUS_VISUALS`): `size` points in its state's colour, ringed in
+/// the surface it sits on, pulsing while the agent works.
+pub fn subagent_status_dot(
+    key: String,
+    state: SubagentState,
+    size: f32,
+    ring: Color,
+    palette: &Palette,
+) -> El {
+    let dot = el()
+        .key(key)
+        .size(size, size)
+        .radius(size / 2.0)
+        .fill(subagent_dot(state, palette))
+        .border(2.0, ring);
+    if state.active() {
+        motion::status_pulse(dot)
+    } else {
+        dot
+    }
+}
+
+/// `SubagentAvatar`: a 24-point muted disc holding the agent's provider mark (Lucide `bot`
+/// without one), its status dot on the bottom right edge.
+fn subagent_avatar(app: &App, card: &SubagentCard, palette: &Palette) -> El {
+    let id = &card.id;
+    let mark = crate::provider_icons::agent_mark(
+        &app.vm.settings.providers,
+        (&card.driver, &card.provider_instance_id),
+        14.0,
+        palette,
+    )
+    .unwrap_or_else(|| glyph(&icons::BOT, 14.0, palette.muted))
+    .key(format!("turn/{id}/mark"));
+    el().key(format!("turn/{id}/avatar"))
+        .size(24.0, 24.0)
+        .radius(12.0)
+        .center()
+        .fill(palette.surface_muted)
+        .border(1.0, palette.hairline(0.7))
+        .child(mark)
+        .child(
+            subagent_status_dot(
+                format!("turn/{id}/dot"),
+                card.state,
+                8.0,
+                palette.background,
+                palette,
+            )
+            .pin(None, None, Some(-1.0), Some(-1.0)),
+        )
+}
+
+/// `SubagentTimelineLink`: the agent's avatar (its provider's mark, or Lucide `bot`) with its
+/// status dot, its title and `on <environment>` for a task in a linked environment, over its
+/// result or progress; the status, how long it ran, and a chevron when its thread opens.
 fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
     let id = &card.id;
     let failed = card.state == SubagentState::Failed;
@@ -1205,52 +1448,51 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
     } else {
         palette.muted
     };
-    let avatar = el()
-        .key(format!("turn/{id}/avatar"))
-        .size(24.0, 24.0)
-        .radius(12.0)
-        .center()
-        .fill(palette.surface_muted)
-        .border(1.0, palette.hairline(0.7))
-        .child(if card.driver.is_empty() {
-            glyph(&icons::BOT, 14.0, palette.muted)
-        } else {
-            crate::provider_icons::provider_glyph(&card.driver, 14.0, palette.foreground)
-        })
-        .child(
-            el().key(format!("turn/{id}/dot"))
-                .pin(None, None, Some(-1.0), Some(-1.0))
-                .size(8.0, 8.0)
-                .radius(4.0)
-                .fill(subagent_dot(card.state, palette))
-                .border(2.0, palette.background),
-        );
     let detail = card.detail.clone();
-    let lines = col()
-        .grow(1.0)
+    let title = row()
+        .w_full()
         .min_w(0.0)
+        .gap(8.0)
         .child(
             text(card.title.clone())
                 .font(type_::SMALL_MEDIUM)
                 .color(palette.foreground)
                 .truncate()
-                .w_full(),
+                .shrink()
+                .min_w(0.0),
         )
-        .child(
-            text(
-                detail
-                    .clone()
-                    .unwrap_or_else(|| card.state.label().to_owned()),
-            )
-            .font(TextStyle::new(11.0, 400.0).lh(17.875))
-            .color(tone)
-            .truncate()
-            .w_full(),
-        );
-    let open = card.child_thread_id.clone().filter(|child| {
+        .children(card.remote.as_ref().map(|remote| {
+            text(format!("on {}", remote.label))
+                .key(format!("turn/{id}/environment"))
+                .font(type_::SMALL)
+                .color(palette.muted)
+        }));
+    let lines = col().grow(1.0).min_w(0.0).child(title).child(
+        text(
+            detail
+                .clone()
+                .unwrap_or_else(|| card.state.label().to_owned()),
+        )
+        .font(TextStyle::new(11.0, 400.0).lh(17.875))
+        .color(tone)
+        .truncate()
+        .w_full(),
+    );
+    let local = card.child_thread_id.clone().filter(|child| {
         app.store
             .read(|state| state.thread_or_archived(child).is_some())
     });
+    let open = local
+        .map(|thread_id| links::ThreadLink {
+            environment_id: None,
+            thread_id,
+        })
+        .or_else(|| {
+            card.remote.as_ref().map(|remote| links::ThreadLink {
+                environment_id: Some(remote.environment_id.clone()),
+                thread_id: remote.thread_id.clone(),
+            })
+        });
     let mut line = row()
         .key(format!("turn/{id}"))
         .w_full()
@@ -1260,7 +1502,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
         .gap(10.0)
         .center_y()
         .radius(metrics::RADIUS_MD)
-        .child(avatar)
+        .child(subagent_avatar(app, card, palette))
         .child(lines);
     if detail.is_some() && card.state != SubagentState::Completed {
         line = line.child(
@@ -1277,7 +1519,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
             .color(palette.muted)
             .font_features([(*b"tnum", 1)])
     }));
-    let Some(child) = open else {
+    let Some(target) = open else {
         return line.label(card.state.label());
     };
     line = line.child(
@@ -1286,6 +1528,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
             14.0,
             palette.muted.alpha(palette.muted.a * 0.6),
         )
+        .key(format!("turn/{id}/chevron"))
         .group_color(palette.foreground),
     );
     pointer(
@@ -1294,7 +1537,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
             .help(card.state.label().to_owned())
             .hover_group()
             .hover_fill(palette.accent.alpha(palette.accent.a * 0.2))
-            .on_press(move |app: &mut App| app.select_thread(&child)),
+            .on_press(move |app: &mut App| app.open_thread_link(&target)),
     )
 }
 
@@ -1634,7 +1877,9 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
         );
     }
     label = match card.state {
-        ToolState::Running => label.child(glyph(&icons::LOADER, 13.0, palette.info)),
+        ToolState::Running => label.child(motion::spin(
+            glyph(&icons::LOADER, 13.0, palette.info).key(format!("tool/{}/spinner", card.id)),
+        )),
         ToolState::Failed if card.kind == ToolKind::Notification => label,
         ToolState::Failed => {
             let code = card
@@ -1824,10 +2069,12 @@ fn state_line(state: &RequestState, responding: bool, palette: &Palette) -> El {
         RequestState::Resolved(words) => (&icons::CIRCLE_CHECK, palette.success, words.clone()),
         RequestState::Closed(words) => (&icons::CIRCLE_DASHED, palette.muted, words.clone()),
     };
+    let mark = glyph(glyph_icon, 13.0, color);
+    let sending = matches!(state, RequestState::Pending { can_respond: true }) && responding;
     row()
         .gap(6.0)
         .center_y()
-        .child(glyph(glyph_icon, 13.0, color))
+        .child(if sending { motion::spin(mark) } else { mark })
         .child(
             text(words)
                 .font(type_::SMALL_MEDIUM)
@@ -2190,7 +2437,8 @@ fn entry(
             id,
             text: body,
             images,
-        } => user_turn(app, id, body, images, kit, palette),
+            at,
+        } => user_turn(app, id, (body, images, *at), kit, palette),
         TimelineEntry::WorkedFor { id, label } => {
             worked_for(id, label, app.timeline_ui.is_expanded(id), palette)
         }
@@ -2225,6 +2473,13 @@ fn entry(
     }
 }
 
+/// `timelineEntryStartsResponse`: a prompt, or background work reporting back, which the agent
+/// answers in a response of its own and which no fold hides.
+fn starts_response(item: &TimelineEntry) -> bool {
+    matches!(item, TimelineEntry::User { .. })
+        || matches!(item, TimelineEntry::Tool(card) if card.kind == ToolKind::Notification)
+}
+
 /// Which "Worked for …" row folds each entry away (`MessagesTimeline.logic.ts`'s turn folds):
 /// a finished turn's work before its last reply, thoughts and settled tool calls after it.
 /// Requests, errors and failed tool calls after the reply stay in sight. A fold that hides
@@ -2239,10 +2494,7 @@ pub fn turn_folds(entries: &[TimelineEntry]) -> Vec<Option<usize>> {
         let end = entries[start + 1..]
             .iter()
             .position(|item| {
-                matches!(
-                    item,
-                    TimelineEntry::User { .. } | TimelineEntry::WorkedFor { .. }
-                )
+                starts_response(item) || matches!(item, TimelineEntry::WorkedFor { .. })
             })
             .map_or(entries.len(), |offset| start + 1 + offset);
         let reply = (start + 1..end)
@@ -2291,7 +2543,7 @@ fn turn_footers(
     while start < entries.len() {
         let end = entries[start + 1..]
             .iter()
-            .position(|item| matches!(item, TimelineEntry::User { .. }))
+            .position(starts_response)
             .map_or(entries.len(), |offset| start + 1 + offset);
         let reply = (start..end)
             .rev()
@@ -2462,10 +2714,8 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
         .filter(|conversation| conversation.working)
         .map(|conversation| conversation.working_since);
     let footers = turn_footers(entries, &folded, working.is_some());
-    // The running turn's "Working for" row heads it, under its prompt.
-    let head = entries
-        .iter()
-        .rposition(|item| matches!(item, TimelineEntry::User { .. }));
+    // The running turn's "Working for" row heads it, under what started it.
+    let head = entries.iter().rposition(starts_response);
     let entry_id = |index: usize| match &entries[index] {
         TimelineEntry::WorkedFor { id, .. } => id.as_str(),
         _ => "",
@@ -2585,6 +2835,7 @@ mod tests {
                 id: "ask".into(),
                 text: "Shorten the links".into(),
                 images: Vec::new(),
+                at: None,
             },
             TimelineEntry::WorkedFor {
                 id: "run".into(),
@@ -2639,11 +2890,13 @@ mod tests {
                     id: "short".into(),
                     text: "va".into(),
                     images: Vec::new(),
+                    at: None,
                 },
                 TimelineEntry::User {
                     id: "long".into(),
                     text: LONG_PROMPT.into(),
                     images: Vec::new(),
+                    at: None,
                 },
             ],
         )
@@ -2664,18 +2917,57 @@ mod tests {
                     id: "shot".into(),
                     text: String::new(),
                     images: vec![image("att_1", "shot.png")],
+                    at: None,
                 },
                 TimelineEntry::User {
                     id: "both".into(),
                     text: "These two".into(),
                     images: vec![image("att_2", "before.png"), image("att_3", "after.png")],
+                    at: None,
                 },
             ],
         )
     }
 
     #[test]
-    fn prompt_images_sit_above_the_text_as_named_chips_until_they_load() {
+    fn collage_tiles_follow_nightlys_grid_for_two_three_and_more_images() {
+        let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        let check = |count: usize, want: &[[f32; 4]]| {
+            let tiles = collage_tiles(count, 320.0);
+            assert_eq!(tiles.len(), want.len(), "{count} images");
+            for (tile, want) in tiles.iter().zip(want) {
+                assert!(close(*tile, *want), "{count} images: {tile:?} != {want:?}");
+            }
+        };
+        check(1, &[]);
+        check(2, &[[0.0, 0.0, 159.5, 192.0], [160.5, 0.0, 159.5, 192.0]]);
+        check(
+            3,
+            &[
+                [0.0, 0.0, 191.4, 192.0],
+                [192.4, 0.0, 127.6, 95.5],
+                [192.4, 96.5, 127.6, 95.5],
+            ],
+        );
+        check(
+            4,
+            &[
+                [0.0, 0.0, 159.5, 96.0],
+                [160.5, 0.0, 159.5, 96.0],
+                [0.0, 97.0, 159.5, 96.0],
+                [160.5, 97.0, 159.5, 96.0],
+            ],
+        );
+        let five = collage_tiles(5, 320.0);
+        assert!(
+            close(five[4], [0.0, 194.0, 320.0, 96.0]),
+            "an odd last image spans both columns: {:?}",
+            five[4]
+        );
+    }
+
+    #[test]
+    fn prompt_images_sit_above_the_text_named_until_they_load() {
         let runtime = runtime_of(with_images);
         let elements = runtime.elements();
         for (key, name) in [
@@ -2725,6 +3017,7 @@ mod tests {
                     size_bytes: Some(168_000),
                     context_id: Some("image_l1".into()),
                 }],
+                at: None,
             }],
         )
     }
@@ -3097,6 +3390,7 @@ mod tests {
             id: id.into(),
             text: format!("Prompt {id}"),
             images: Vec::new(),
+            at: None,
         }
     }
 
@@ -3232,6 +3526,7 @@ mod tests {
                     id: "ask".into(),
                     text: "Why does the server ignore its settings?".into(),
                     images: Vec::new(),
+                    at: None,
                 },
                 TimelineEntry::Reasoning {
                     id: "think".into(),
@@ -3303,6 +3598,8 @@ mod tests {
             started_at: Some(0),
             completed_at: Some(42_000),
             child_thread_id: None,
+            provider_instance_id: "codex".into(),
+            remote: None,
         }
     }
 

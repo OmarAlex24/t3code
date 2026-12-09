@@ -1,11 +1,14 @@
 //! T3 Code's motion grammar: the web client's transitions (`apps/web/src/components/ui`) as Rune
 //! curves and presence transitions, so surfaces open, close, glide and turn the way the web build
-//! does. Every motion here is a finite tween an input starts; it lands and stops asking for frames.
+//! does. Every motion here is a finite tween an input starts; it lands and stops asking for frames,
+//! except [`spin`] and [`status_pulse`], which loop only on what shows live work and stop the
+//! frame that work ends and the view drops them.
 
 use std::f32::consts::FRAC_PI_2;
 
 use rune::{
-    Align, Anim, Color, Curve, Easing, Edge, El, Icon, Side, Spring, Transition, Vec2, icon,
+    Align, Anim, Color, Curve, Cycle, Easing, Edge, El, Icon, LoopSpec, Side, Spring, Transition,
+    Vec2, icon,
 };
 
 /// Tailwind's default timing function, which is also its `ease-in-out`.
@@ -35,6 +38,13 @@ pub const SWITCH_TRACK: Spring = Spring::new(0.2, 0.0);
 pub const SPRING: Spring = Spring::new(0.15, 0.0);
 /// A matched pill's flight between segments: quick, settling without overshoot.
 pub const SLIDE: Curve = Curve::tween(0.2, Easing::cubic(0.2, 0.0, 0.0, 1.0));
+/// What a pointer over a turn reveals (`transition-opacity duration-200`): its footer's actions.
+pub const REVEAL: Curve = Curve::tween(0.2, EASE);
+/// `status-pulse`: full for 40% of two seconds, down to half, held, then back.
+const STATUS_PULSE: [(f32, f32); 5] = [(0.0, 1.0), (0.4, 1.0), (0.5, 0.5), (0.9, 0.5), (1.0, 1.0)];
+/// The rate the live loops sample at: smooth enough for a 16-point glyph or an 8-point dot,
+/// without a display-rate repaint on a high-refresh screen.
+const LIVE_FPS: f32 = 30.0;
 
 /// The scrim behind a dialog (`dialog-backdrop`): fades in and out with it.
 pub fn dialog_backdrop(scrim: El) -> El {
@@ -129,6 +139,29 @@ pub fn fold(body: El) -> El {
             .hold_layout(),
     )
     .transition_motion(TRANSITION, TRANSITION)
+}
+
+/// A footer `reveal`ed while the pointer is over its turn (or focus is inside it), fading in and
+/// out over [`REVEAL`] as the web's `group-hover:opacity-100` does.
+pub fn reveal(footer: El) -> El {
+    footer.group_opacity(0.0, 1.0).group_motion(REVEAL, REVEAL)
+}
+
+/// `Spinner` (`visible-animate-spin`): one turn a second. Only for a glyph that shows live work;
+/// it stops when the view stops drawing it.
+pub fn spin(glyph: El) -> El {
+    glyph.looping(LoopSpec::rotation(1.0).fps(LIVE_FPS))
+}
+
+/// `motion-safe:animate-status-pulse` on a running status dot. Only while the work runs.
+pub fn status_pulse(dot: El) -> El {
+    dot.cycle(Cycle {
+        period: 2.0,
+        phase: 0.0,
+        stops: &STATUS_PULSE,
+        still: 1.0,
+        fps: LIVE_FPS,
+    })
 }
 
 /// `surface` lit with `fill` under the pointer, landing and leaving at once, as a web `hover:bg-*`
@@ -377,6 +410,57 @@ mod tests {
                     .key("chevron")
                     .absolute(100.0, 100.0),
             )
+    }
+
+    fn live(probe: &Probe, _: &mut Cx<Probe>) -> El {
+        let root = el()
+            .key("root")
+            .size(800.0, 600.0)
+            .child(el().key("toggle").size(40.0, 40.0).on_press(toggle));
+        if probe.open {
+            root.child(spin(
+                icon(&crate::icons::LOADER, 16.0)
+                    .key("spinner")
+                    .absolute(100.0, 100.0),
+            ))
+            .child(status_pulse(
+                el().key("dot")
+                    .absolute(200.0, 100.0)
+                    .size(8.0, 8.0)
+                    .radius(4.0)
+                    .fill(Color::WHITE),
+            ))
+        } else {
+            root
+        }
+    }
+
+    #[test]
+    fn live_loops_run_only_while_their_work_shows() {
+        let mut runtime = runtime(live);
+        assert_at_rest(&mut runtime);
+        runtime.click("toggle");
+        run(&mut runtime, 0.5);
+        // Stepping wake to wake, as the host does, it sleeps between its own timer's wakes.
+        let mut wakes = 0;
+        while let Some(due) = runtime.wake_deadline() {
+            if due > 1.5 {
+                break;
+            }
+            let wait = due - runtime.clock;
+            assert!(
+                wait > 1.0 / 31.0,
+                "no faster than 30 times a second: {wait}"
+            );
+            runtime.frame(wait);
+            wakes += 1;
+        }
+        assert!(wakes >= 25, "it keeps turning while live: {wakes} wakes");
+
+        runtime.click("toggle");
+        run(&mut runtime, 1.0);
+        assert!(runtime.presented("spinner").is_none());
+        assert_at_rest(&mut runtime);
     }
 
     #[test]
