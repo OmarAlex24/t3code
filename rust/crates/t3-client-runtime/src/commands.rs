@@ -3,6 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::context_references::{sanitize_context_label, to_kind_scoped_context_id};
 use crate::error::ClientError;
 
 /// How much a thread's agent may do without asking (`OrchestrationV2RuntimeMode`), the four the
@@ -273,6 +274,8 @@ pub fn image_mime_type(bytes: &[u8]) -> Option<&'static str> {
 /// failed send hands back to the composer.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PendingImageAttachment {
+    /// Its local id (`ComposerImageAttachment.id`), which names its chip in the prompt.
+    pub id: String,
     /// The file name it is sent under.
     pub name: String,
     /// Its `image/*` type, read from its bytes.
@@ -285,6 +288,7 @@ impl std::fmt::Debug for PendingImageAttachment {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("PendingImageAttachment")
+            .field("id", &self.id)
             .field("name", &self.name)
             .field("mime_type", &self.mime_type)
             .field("bytes", &self.bytes.len())
@@ -308,10 +312,17 @@ impl PendingImageAttachment {
             ));
         };
         Ok(Self {
+            id: uuid_v4().map_err(|error| format!("Could not attach {name}: {error}"))?,
             name: name.to_owned(),
             mime_type: mime_type.to_owned(),
             bytes: bytes.into(),
         })
+    }
+
+    /// The id of the chip that names it in the prompt (`imageContextReference`): `image_<id>`.
+    #[must_use]
+    pub fn context_id(&self) -> String {
+        to_kind_scoped_context_id("image", &self.id)
     }
 }
 
@@ -338,6 +349,34 @@ impl ChatImageAttachmentRef {
             "name": self.name,
             "mimeType": self.mime_type,
             "sizeBytes": self.size_bytes,
+        })
+    }
+}
+
+/// An uploaded image with the chip that names it in the prompt (`BoundComposerAttachment`): the
+/// message carries the attachment, and its `context` a record binding the chip to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundImageAttachment {
+    /// The uploaded image.
+    pub attachment: ChatImageAttachmentRef,
+    /// The chip's id ([`PendingImageAttachment::context_id`]).
+    pub context_id: String,
+}
+
+impl BoundImageAttachment {
+    /// `attachmentContextRecord`: the `ImageContextRecord`, keyed in the web's order.
+    #[must_use]
+    pub fn context_record(&self) -> Value {
+        let attachment = &self.attachment;
+        json!({
+            "version": 1,
+            "contextId": self.context_id,
+            "label": sanitize_context_label(&attachment.name, "image"),
+            "attachmentId": attachment.id,
+            "name": attachment.name,
+            "mimeType": attachment.mime_type,
+            "sizeBytes": attachment.size_bytes,
+            "kind": "image",
         })
     }
 }
@@ -370,23 +409,25 @@ impl DispatchMode {
     }
 }
 
-/// `message.dispatch` of a user prompt, with the images already uploaded for it; `model`
-/// switches the thread's model for this run on. While a run is going, `mode` steers it or queues
-/// behind it as `dispatchThreadMessage` words them. `Auto` leaves `deliveryIntent` out: with no
-/// run going the server reads that as `auto`, and older servers refuse the field.
+/// `message.dispatch` of a user prompt, with the images already uploaded for it: each rides in
+/// `attachments` and, as `buildMessageContext` binds them, in `context` (left out without
+/// images, as older servers refuse it). `model` switches the thread's model for this run on.
+/// While a run is going, `mode` steers it or queues behind it as `dispatchThreadMessage` words
+/// them. `Auto` leaves `deliveryIntent` out: with no run going the server reads that as `auto`,
+/// and older servers refuse the field.
 #[must_use]
 pub fn message_dispatch(
     command_id: &str,
     thread_id: &str,
     message_id: &str,
     text: &str,
-    attachments: &[ChatImageAttachmentRef],
+    images: &[BoundImageAttachment],
     model: Option<&ModelSelection>,
     mode: DispatchMode,
 ) -> Value {
-    let attachments: Vec<Value> = attachments
+    let attachments: Vec<Value> = images
         .iter()
-        .map(ChatImageAttachmentRef::to_value)
+        .map(|image| image.attachment.to_value())
         .collect();
     let mut command = json!({
         "type": "message.dispatch",
@@ -403,6 +444,13 @@ pub fn message_dispatch(
             "start_immediately"
         } },
     });
+    if !images.is_empty() {
+        let records: Vec<Value> = images
+            .iter()
+            .map(BoundImageAttachment::context_record)
+            .collect();
+        command["context"] = json!({ "version": 1, "records": records });
+    }
     if mode == DispatchMode::Steer {
         command["deliveryIntent"] = json!("steer");
     }
@@ -575,6 +623,8 @@ mod tests {
     use super::*;
     use t3_contracts::orchestration_v2::OrchestrationV2Command;
 
+    const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\0";
+
     fn model() -> ModelSelection {
         ModelSelection::new("devReplay", "showcase")
     }
@@ -640,31 +690,79 @@ mod tests {
     }
 
     #[test]
-    fn a_message_carries_its_uploaded_images_as_the_contract_decodes_them() {
-        let shot = ChatImageAttachmentRef {
-            id: "att_1".into(),
-            name: "pasted-image.png".into(),
-            mime_type: "image/png".into(),
-            size_bytes: 2048,
+    fn a_message_carries_its_uploaded_images_and_their_chips_as_the_contract_decodes_them() {
+        let pending =
+            PendingImageAttachment::from_bytes("image.png", PNG_SIGNATURE.to_vec()).expect("a png");
+        let context_id = pending.context_id();
+        assert_eq!(context_id, format!("image_{}", pending.id));
+        let shot = BoundImageAttachment {
+            attachment: ChatImageAttachmentRef {
+                id: "att_1".into(),
+                name: "image.png".into(),
+                mime_type: "image/png".into(),
+                size_bytes: 168_000,
+            },
+            context_id: context_id.clone(),
         };
-        let command = message_dispatch("c1", "t1", "m1", "", &[shot], None, DispatchMode::Auto);
+        let text = format!(
+            "Compare {} with the design",
+            crate::context_references::format_composer_context_reference(
+                "image",
+                &context_id,
+                "image.png"
+            )
+        );
+        let command = message_dispatch("c1", "t1", "m1", &text, &[shot], None, DispatchMode::Auto);
         assert_eq!(
             command["attachments"],
             json!([{
-                "type": "image", "id": "att_1", "name": "pasted-image.png",
-                "mimeType": "image/png", "sizeBytes": 2048
+                "type": "image", "id": "att_1", "name": "image.png",
+                "mimeType": "image/png", "sizeBytes": 168_000
             }])
         );
-        assert_eq!(command["text"], "", "an image alone is a message");
+        assert_eq!(
+            command["text"],
+            format!("Compare ![image.png](t3-context://v1/image/{context_id}) with the design")
+        );
+        let record = json!({
+            "version": 1, "contextId": context_id, "label": "image.png", "attachmentId": "att_1",
+            "name": "image.png", "mimeType": "image/png", "sizeBytes": 168_000, "kind": "image",
+        });
+        assert_eq!(
+            command["context"],
+            json!({ "version": 1, "records": [record] })
+        );
+        let keys: Vec<&str> = command["context"]["records"][0]
+            .as_object()
+            .expect("a record")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "version",
+                "contextId",
+                "label",
+                "attachmentId",
+                "name",
+                "mimeType",
+                "sizeBytes",
+                "kind"
+            ],
+            "attachmentContextRecord's order"
+        );
         let decoded: OrchestrationV2Command = serde_json::from_value(command.clone()).unwrap();
-        assert_eq!(
-            serde_json::to_value(decoded).unwrap()["attachments"],
-            command["attachments"]
-        );
-        assert_eq!(
-            message_dispatch("c1", "t1", "m1", "Go", &[], None, DispatchMode::Auto)["attachments"],
-            json!([])
-        );
+        let round_trip = serde_json::to_value(decoded).unwrap();
+        for field in ["text", "attachments", "context"] {
+            assert_eq!(
+                round_trip[field], command[field],
+                "{field} survives the contract"
+            );
+        }
+        let plain = message_dispatch("c1", "t1", "m1", "Go", &[], None, DispatchMode::Auto);
+        assert_eq!(plain["attachments"], json!([]));
+        assert!(plain.get("context").is_none(), "no images, no context");
     }
 
     #[test]

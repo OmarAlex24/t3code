@@ -998,9 +998,10 @@ struct OutgoingMessage {
     mode: commands::DispatchMode,
 }
 
-/// Uploads each image, then sends the prompt carrying them. An upload that fails sends nothing
-/// and says which image it was, so a message never goes out without the images it showed. A
-/// failed upload or dispatch hands the text, images and model back to the composer.
+/// Uploads each image, then sends the prompt carrying them, each bound to the chip naming it in
+/// the text by the message's `context`. An upload that fails sends nothing and says which image
+/// it was, so a message never goes out without the images it showed. A failed upload or
+/// dispatch hands the text, images and model back to the composer.
 fn send_message(
     client: &T3Client,
     store: &StoreHandle,
@@ -1016,7 +1017,10 @@ fn send_message(
                 .upload_image_attachment(&image.name, &image.mime_type, &image.bytes)
                 .await
             {
-                Ok(attachment) => uploaded.push(attachment),
+                Ok(attachment) => uploaded.push(commands::BoundImageAttachment {
+                    attachment,
+                    context_id: image.context_id(),
+                }),
                 Err(error) => {
                     let what = format!(
                         "Could not upload {}, so the message was not sent",

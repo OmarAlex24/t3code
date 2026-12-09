@@ -1233,26 +1233,48 @@ fn working_durations_read_as_nightly_words_them() {
 }
 
 #[test]
-fn a_user_message_lists_the_images_it_carried() {
+fn a_user_message_lists_the_images_it_carried_with_the_chips_naming_them() {
+    let text = "What is wrong ![shot.png](t3-context://v1/image/image_l1) here?";
     let item = json!({
-        "id": "u1", "type": "user_message", "text": "What is wrong here?",
+        "id": "u1", "type": "user_message", "text": text,
+        "context": { "version": 1, "records": [
+            { "version": 1, "contextId": "terminal_1", "label": "zsh", "kind": "terminal" },
+            { "version": 1, "contextId": "image_l1", "label": "shot.png", "attachmentId": "att_1",
+              "name": "shot.png", "mimeType": "image/png", "sizeBytes": 10, "kind": "image" },
+        ] },
         "attachments": [
             { "type": "image", "id": "att_1", "name": "shot.png", "mimeType": "image/png", "sizeBytes": 10 },
             { "type": "file", "id": "att_2", "name": "log.txt", "mimeType": "text/plain", "sizeBytes": 3 },
+            { "type": "image", "id": "att_3", "name": "loose.png", "mimeType": "image/png" },
         ],
     });
-    let Some(TimelineEntry::User { text, images, .. }) =
-        timeline_entry(&item, &std::collections::HashMap::new(), None)
+    let Some(TimelineEntry::User {
+        text: read, images, ..
+    }) = timeline_entry(&item, &std::collections::HashMap::new(), None)
     else {
         panic!("a user entry");
     };
-    assert_eq!(text, "What is wrong here?");
+    assert_eq!(
+        read, text,
+        "the references stay for the view to draw as chips"
+    );
     assert_eq!(
         images,
-        [MessageImage {
-            id: "att_1".into(),
-            name: "shot.png".into(),
-            mime_type: "image/png".into(),
-        }]
+        [
+            MessageImage {
+                id: "att_1".into(),
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                size_bytes: Some(10),
+                context_id: Some("image_l1".into()),
+            },
+            MessageImage {
+                id: "att_3".into(),
+                name: "loose.png".into(),
+                mime_type: "image/png".into(),
+                size_bytes: None,
+                context_id: None,
+            },
+        ]
     );
 }

@@ -6,6 +6,7 @@ pub mod ansi;
 pub mod auth;
 pub mod client;
 pub mod commands;
+pub mod context_references;
 pub mod editors;
 pub mod error;
 pub mod local_server;

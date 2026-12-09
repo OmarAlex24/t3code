@@ -26,6 +26,7 @@ url.workspace = true
 icu_normalizer.workspace = true
 icu_properties.workspace = true
 tracing.workspace = true
+regex.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "io-util", "process"] }
 
 [target.'cfg(unix)'.dependencies]

@@ -1,15 +1,20 @@
 //! Links in chat Markdown (`ChatMarkdown`'s anchors): thread links drawn as
-//! `MarkdownThreadLink`'s chip, file links as `MarkdownFileLink`'s, and web links that open in
-//! the browser.
+//! `MarkdownThreadLink`'s chip, file links as `MarkdownFileLink`'s, a prompt's inline context
+//! references as `UserMessageContextReferenceChip`s, and web links that open in the browser.
 //!
 //! Rune Kit draws an icon only before `http(s)` links, so thread links are written in the hosted
 //! form Nightly also reads as a thread link (`https://app.t3.codes/threads/<env>/<id>`), which
-//! gives them their project's favicon (or T3's) ahead of the title.
+//! gives them their project's favicon (or T3's) ahead of the title, and image chips on a reserved
+//! host ([`IMAGE_CHIP_LINKS`]) that gives them their thumbnail.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use rune::{Color, oklch};
+use t3_client_runtime::context_references::{
+    collect_message_context_references, format_attachment_size,
+};
+use t3_client_runtime::view_model::MessageImage;
 
 use crate::theme::Palette;
 
@@ -22,6 +27,18 @@ const V2: &str = "t3-thread://v2/";
 const THREAD_ACCENT: (f32, f32, f32) = (0.62, 0.12, 190.0);
 /// `CONTEXT_CHIP_ACCENTS.mention`, the ink of a file chip without a document kind.
 const FILE_ACCENT: (f32, f32, f32) = (0.62, 0.11, 215.0);
+/// `CONTEXT_CHIP_ACCENTS.image`.
+const IMAGE_ACCENT: (f32, f32, f32) = (0.62, 0.136, 237.0);
+/// Where an image chip's name links, by the image's attachment id: an `https` form on a
+/// reserved host no browser reaches, so Rune Kit draws the thumbnail ahead of it.
+pub const IMAGE_CHIP_LINKS: &str = "https://t3-context.invalid/image/";
+/// Where a chip whose context is gone links (`UnresolvedChip`), by its context id.
+pub const UNRESOLVED_CHIP_LINKS: &str = "https://t3-context.invalid/unresolved/";
+/// What a context reference's own link starts with: an image chip's size links there, which
+/// takes no icon.
+pub const CONTEXT_LINKS: &str = "t3-context://";
+/// `UnresolvedChip`'s tooltip.
+pub const UNRESOLVED_HELP: &str = "This context is no longer available.";
 /// `CONTEXT_CHIP_CONTRAST`.
 const CHIP_CONTRAST: f32 = 5.0;
 
@@ -289,7 +306,10 @@ pub fn file_name(path: &str) -> &str {
 /// `contextChipVariables`' ink for one accent: its lightness moved, only away from the
 /// canvas, until it reads at 5:1 on every surface a chip sits on.
 fn chip_ink(palette: &Palette, (lightness, chroma, hue): (f32, f32, f32)) -> Color {
-    let surfaces = [palette.background, palette.card, palette.popover];
+    let mut surfaces = vec![palette.background, palette.card, palette.popover];
+    if message_matches_canvas(palette) {
+        surfaces.push(palette.message);
+    }
     let contrast = |ink: Color| {
         surfaces
             .iter()
@@ -332,6 +352,125 @@ pub fn thread_ink(palette: &Palette) -> Color {
 #[must_use]
 pub fn file_ink(palette: &Palette) -> Color {
     chip_ink(palette, FILE_ACCENT)
+}
+
+/// `--context-chip-image`, an image chip's ink, in `palette`.
+#[must_use]
+pub fn image_ink(palette: &Palette) -> Color {
+    chip_ink(palette, IMAGE_ACCENT)
+}
+
+/// Whether the message bubble is as dark as the canvas, as `contextChipVariables` measures it.
+fn message_matches_canvas(palette: &Palette) -> bool {
+    (palette.message.luminance() < 0.179) == (palette.background.luminance() < 0.179)
+}
+
+/// A chip's ink inside a user's message (`--context-chip-message-ink`): the message's own where
+/// its bubble is the canvas's opposite, else the chip's `ink`.
+#[must_use]
+pub fn message_chip_ink(palette: &Palette, ink: Color) -> Color {
+    if message_matches_canvas(palette) {
+        ink
+    } else {
+        palette.message_foreground
+    }
+}
+
+/// `text` escaped to read as itself in Markdown: every ASCII punctuation mark backslashed.
+fn markdown_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for character in text.chars() {
+        if character.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(character);
+    }
+    out
+}
+
+/// Byte ranges of `markdown`'s inline code spans, where a reference stays as written.
+fn code_spans(markdown: &str) -> Vec<std::ops::Range<usize>> {
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while let Some(tick) = markdown[at..].find('`').map(|tick| at + tick) {
+        let ticks = markdown[tick..]
+            .bytes()
+            .take_while(|byte| *byte == b'`')
+            .count();
+        let fence = &markdown[tick..tick + ticks];
+        let Some(close) = markdown[tick + ticks..].find(fence) else {
+            at = tick + ticks;
+            continue;
+        };
+        let end = tick + ticks + close + ticks;
+        spans.push(tick..end);
+        at = end;
+    }
+    spans
+}
+
+/// A user's `markdown` with each inline context reference (Nightly's `t3-context` link, or the
+/// provider's `[Image: …; ref=…]`) outside code drawn as `UserMessageContextReferenceChip` does:
+/// an image one of `images` is bound to as its name linked to [`IMAGE_CHIP_LINKS`] (its
+/// thumbnail ahead) and its size in small type linked to [`CONTEXT_LINKS`]; an image whose
+/// attachment is gone as an unresolved chip; and another kind as its label.
+#[must_use]
+pub fn context_chip_markdown<'a>(markdown: &'a str, images: &[MessageImage]) -> Cow<'a, str> {
+    let references = collect_message_context_references(markdown);
+    if references.is_empty() {
+        return Cow::Borrowed(markdown);
+    }
+    let code = code_spans(markdown);
+    let mut out = String::with_capacity(markdown.len() + 64);
+    let mut at = 0;
+    for reference in references {
+        if code
+            .iter()
+            .any(|span| span.start <= reference.start && reference.end <= span.end)
+        {
+            continue;
+        }
+        out.push_str(&markdown[at..reference.start]);
+        at = reference.end;
+        if reference.kind != "image" {
+            out.push_str(&markdown_text(&reference.label));
+            continue;
+        }
+        let bound = images
+            .iter()
+            .find(|image| image.context_id.as_deref() == Some(reference.context_id.as_str()));
+        let Some(image) = bound else {
+            let _ = write!(
+                out,
+                "[{}]({UNRESOLVED_CHIP_LINKS}{})",
+                markdown_text(&reference.label),
+                hosted_escape(&reference.context_id)
+            );
+            continue;
+        };
+        let _ = write!(
+            out,
+            "[{}]({IMAGE_CHIP_LINKS}{})",
+            markdown_text(&crate::attachments::middle_truncate_name(&image.name, 36)),
+            hosted_escape(&image.id)
+        );
+        if let Some(size) = image.size_bytes {
+            let _ = write!(
+                out,
+                "\u{a0}[{}]({CONTEXT_LINKS}v1/image/{})",
+                markdown_text(&format_attachment_size(size)),
+                reference.context_id
+            );
+        }
+    }
+    out.push_str(&markdown[at..]);
+    Cow::Owned(out)
+}
+
+/// The attachment an image chip's name link shows.
+#[must_use]
+pub fn image_chip_attachment(url: &str) -> Option<String> {
+    percent_decode(url.strip_prefix(IMAGE_CHIP_LINKS)?)
 }
 
 #[cfg(test)]
@@ -402,10 +541,43 @@ mod tests {
     }
 
     #[test]
+    fn a_prompts_references_become_chip_links_without_their_ids() {
+        let image = MessageImage {
+            id: "att 1".into(),
+            name: "shot_1.png".into(),
+            mime_type: "image/png".into(),
+            size_bytes: Some(168_000),
+            context_id: Some("image_l1".into()),
+        };
+        let markdown = "See ![shot_1.png](t3-context://v1/image/image_l1) and \
+            [Image: old.png; ref=image_old], [notes](t3-context://v1/file/file_1), not \
+            `![x](t3-context://v1/image/image_l1)`.";
+        assert_eq!(
+            context_chip_markdown(markdown, &[image]),
+            "See [shot\\_1\\.png](https://t3-context.invalid/image/att%201)\u{a0}\
+             [165 KB](t3-context://v1/image/image_l1) and \
+             [old\\.png](https://t3-context.invalid/unresolved/image_old), notes, not \
+             `![x](t3-context://v1/image/image_l1)`."
+        );
+        assert_eq!(
+            image_chip_attachment("https://t3-context.invalid/image/att%201").as_deref(),
+            Some("att 1")
+        );
+        assert!(matches!(
+            context_chip_markdown("no chips here", &[]),
+            Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
     fn chip_inks_read_at_five_to_one_in_both_themes() {
         for dark in [false, true] {
             let palette = Palette::new(dark);
-            for ink in [thread_ink(&palette), file_ink(&palette)] {
+            for ink in [
+                thread_ink(&palette),
+                file_ink(&palette),
+                image_ink(&palette),
+            ] {
                 let (a, b) = (
                     ink.luminance() + 0.05,
                     palette.background.luminance() + 0.05,

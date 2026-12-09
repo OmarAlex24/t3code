@@ -1,8 +1,13 @@
 //! The composer dock: the images the next message carries, the draft with its `@` / `$` / `/`
-//! suggestions, the model trigger with its picker, the permissions chip with its menu, and
-//! send / stop.
+//! suggestions and the inline chips naming its images, the model trigger with its picker, the
+//! permissions chip with its menu, and send / stop.
 
-use rune::{Color, Cursor, El, Key, KeyEvent, SurfaceFit, Tx, col, el, row, text};
+use std::collections::HashMap;
+use std::sync::PoisonError;
+
+use rune::{
+    Color, Cursor, El, Key, KeyEvent, PillStyle, Pixels, SurfaceFit, Tx, col, el, row, text,
+};
 use rune_kit::{Kit, TextArea};
 use t3_client_runtime::commands::{DispatchMode, RuntimeMode};
 
@@ -187,7 +192,7 @@ fn thumbnail(image: &ComposerImage, palette: &Palette) -> El {
         .hover_motion(TRANSITION, TRANSITION)
         .border(1.0, Color::WHITE.alpha(0.2))
         .shadow(1.0, 2.0, Color::BLACK.alpha(0.12))
-        .on_press(move |app: &mut App| app.attachments.remove(key))
+        .on_press(move |app: &mut App| app.remove_image(key))
         .child(glyph(&icons::X, 12.0, Color::WHITE));
     el().key(format!("composer/attachment/{key}"))
         .label(name.clone())
@@ -230,9 +235,39 @@ fn outline(palette: &Palette) -> Color {
     }
 }
 
+/// The thumbnails of the draft's image chips, by chip id, once each has decoded.
+fn chip_thumbnails(app: &App) -> HashMap<String, Pixels> {
+    let mut thumbnails = app
+        .chip_thumbnails
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    app.attachments
+        .images
+        .iter()
+        .filter_map(|image| {
+            let id = image.attachment.context_id();
+            let pixels = thumbnails.get(&id, &image.thumbnail)?;
+            Some((id, pixels))
+        })
+        .collect()
+}
+
+/// An image chip in the draft (`ImageChipButton` in the composer): no chip of its own, its
+/// thumbnail and label in `--context-chip-image` ink, set in the line like a word.
+fn chip_style(ink: Color) -> PillStyle {
+    PillStyle::new()
+        .bg(Color::TRANSPARENT)
+        .fg(ink)
+        .radius(2.0)
+        .pad_x(0.0)
+        .margin_x(0.0)
+}
+
 /// The composer card.
 /// `lane` is the chat column's end inset ([`chat_column`]).
 pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
+    let chip_ink = crate::view::links::image_ink(palette);
+    let thumbnails = chip_thumbnails(app);
     let editor = TextArea::new(&app.draft)
         .placeholder(app.vm.composer.placeholder.clone())
         .label("Message")
@@ -247,6 +282,9 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
         })
         .on_submit(|app: &mut App, _: &mut Tx| app.submit())
         .on_input_paste(|app: &mut App, content, _: &mut Tx| app.paste_images(content))
+        .pill_style(move |_| chip_style(chip_ink))
+        .pill_image(move |id| thumbnails.get(id).cloned())
+        .pill_icon(|_| Some(&icons::IMAGE))
         .build(kit);
     let has_thread = app.vm.conversation.is_some();
     let controls = row()

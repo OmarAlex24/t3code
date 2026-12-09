@@ -571,7 +571,15 @@ fn chat_markdown(
     };
     let markdown = Markdown::new(body);
     let markdown = if linked {
-        wire_links(app, markdown, palette)
+        // A chip in the user's own bubble takes the bubble's ink where it is the canvas's
+        // opposite; one whose context is gone takes the text's.
+        let image = links::image_ink(palette);
+        let image = if voice == Voice::User {
+            links::message_chip_ink(palette, image)
+        } else {
+            image
+        };
+        wire_links(app, markdown, (image, ink), palette)
     } else {
         markdown
     };
@@ -628,35 +636,76 @@ fn thread_title(app: &App, link: &links::ThreadLink, environment: &str) -> Optio
 }
 
 /// `ChatMarkdown`'s anchors on `markdown`: thread and file links in their chips' ink and
-/// weight, a thread's project favicon (or Lucide `messages-square`) before it, and presses that
-/// open the thread, the file or the page.
-fn wire_links(app: &App, markdown: Markdown, palette: &Palette) -> Markdown {
+/// weight, a thread's project favicon (or Lucide `messages-square`) before it, image chips
+/// ([`links::context_chip_markdown`]) in `image_ink` with their thumbnail (Lucide `image` while
+/// it loads) and their size in `text-3xs`, unresolved chips in `text_ink` behind Lucide
+/// `circle-dashed`, and presses that open the thread, the file or the page.
+fn wire_links(
+    app: &App,
+    markdown: Markdown,
+    (image_ink, text_ink): (Color, Color),
+    palette: &Palette,
+) -> Markdown {
     let (thread_ink, file_ink) = (links::thread_ink(palette), links::file_ink(palette));
-    let glyph = app.link_images.svg(
-        thread_glyph_svg(thread_ink).into_bytes(),
-        14.0,
-        crate::favicons::DECODE_SCALE,
-    );
+    let rasterize = |icon: &rune::Icon, ink: Color| {
+        app.link_images.svg(
+            glyph_svg(icon, ink).into_bytes(),
+            14.0,
+            crate::favicons::DECODE_SCALE,
+        )
+    };
+    let glyph = rasterize(&icons::MESSAGES_SQUARE, thread_ink);
+    let image_glyph = rasterize(&icons::IMAGE, image_ink);
+    let unresolved_glyph = rasterize(&icons::CIRCLE_DASHED, text_ink);
     let (store, favicons) = (app.store.clone(), app.favicons.clone());
+    let (attachments, thumbnails) = (
+        app.attachment_images.clone(),
+        std::sync::Arc::clone(&app.chip_thumbnails),
+    );
     let help_store = app.store.clone();
     markdown
         .link_style(move |url| {
-            let ink = if links::parse_thread_link(url).is_some() {
-                thread_ink
+            let (ink, size, hover) = if url.starts_with(links::IMAGE_CHIP_LINKS) {
+                (image_ink, None, true)
+            } else if url.starts_with(links::CONTEXT_LINKS) {
+                (image_ink, Some(type_::CHIP_SIZE.size), true)
+            } else if url.starts_with(links::UNRESOLVED_CHIP_LINKS) {
+                (text_ink, None, false)
+            } else if links::parse_thread_link(url).is_some() {
+                (thread_ink, None, true)
             } else if links::file_link_path(url).is_some() {
-                file_ink
+                (file_ink, None, true)
             } else {
                 return None;
             };
             let resting = Span {
                 color: Some(ink),
                 weight: Some(500.0),
+                size,
                 underline: Some(Color::TRANSPARENT),
                 ..Span::default()
             };
-            Some((resting, LinkPaint::new().underline(ink)))
+            let paint = if hover {
+                LinkPaint::new().underline(ink)
+            } else {
+                LinkPaint::new()
+            };
+            Some((resting, paint))
         })
         .link_favicon(move |url| {
+            if let Some(attachment) = links::image_chip_attachment(url) {
+                let thumbnail = attachments.as_ref().and_then(|cache| {
+                    let image = cache.image(&attachment)?;
+                    thumbnails
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .get(&format!("attachment/{attachment}"), &image)
+                });
+                return Some(thumbnail.unwrap_or_else(|| image_glyph.pixels().clone()));
+            }
+            if url.starts_with(links::UNRESOLVED_CHIP_LINKS) {
+                return Some(unresolved_glyph.pixels().clone());
+            }
             let link = links::parse_thread_link(url)?;
             let root = store.read(|state| {
                 let thread = state.thread_or_archived(&link.thread_id)?;
@@ -668,6 +717,9 @@ fn wire_links(app: &App, markdown: Markdown, palette: &Palette) -> Markdown {
             Some(favicon.as_ref().unwrap_or(&glyph).pixels().clone())
         })
         .link_help(move |url| {
+            if url.starts_with(links::UNRESOLVED_CHIP_LINKS) {
+                return Some(links::UNRESOLVED_HELP.to_owned());
+            }
             if let Some(link) = links::parse_thread_link(url) {
                 return help_store.read(|state| {
                     state
@@ -680,17 +732,21 @@ fn wire_links(app: &App, markdown: Markdown, palette: &Palette) -> Markdown {
         .on_link_tx(|app: &mut App, url: &str, tx: &mut Tx| open_link(app, url, tx))
 }
 
-/// Lucide `messages-square` stroked in `ink`, for Rune to rasterize ahead of a thread link.
-fn thread_glyph_svg(ink: Color) -> String {
-    let body = icons::MESSAGES_SQUARE
-        .body
-        .replace("currentColor", &ink.hex());
+/// A Lucide `icon` stroked in `ink`, for Rune to rasterize ahead of a chat link.
+fn glyph_svg(icon: &rune::Icon, ink: Color) -> String {
+    let body = icon.body.replace("currentColor", &ink.hex());
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{body}</svg>"#)
 }
 
 /// A press on a chat link: a thread link opens the thread, a file link the file, and a web
-/// link the browser.
+/// link the browser. A context chip's links go nowhere.
 fn open_link(app: &mut App, url: &str, tx: &mut Tx) {
+    if url.starts_with(links::IMAGE_CHIP_LINKS)
+        || url.starts_with(links::UNRESOLVED_CHIP_LINKS)
+        || url.starts_with(links::CONTEXT_LINKS)
+    {
+        return;
+    }
     if let Some(link) = links::parse_thread_link(url) {
         app.open_thread_link(&link);
     } else if let Some(path) = links::file_link_path(url) {
@@ -722,11 +778,12 @@ fn user_turn(
         bubble = bubble.child(message_images(app, id, images, palette));
     }
     if !body.is_empty() || images.is_empty() {
+        let body = links::context_chip_markdown(body, images);
         bubble = bubble.child(
             chat_markdown(
                 app,
                 id,
-                body,
+                &body,
                 false,
                 Voice::User,
                 palette.message_foreground,
@@ -2467,6 +2524,8 @@ mod tests {
             id: id.into(),
             name: name.into(),
             mime_type: "image/png".into(),
+            size_bytes: None,
+            context_id: None,
         };
         timeline_of(
             app,
@@ -2518,6 +2577,57 @@ mod tests {
         assert!(
             images[1] + images[3] <= words[1] + 0.5,
             "images above the text"
+        );
+    }
+
+    fn with_inline_images(app: &App, _: &mut Cx<App>) -> El {
+        timeline_of(
+            app,
+            &[TimelineEntry::User {
+                id: "inline".into(),
+                text: "Compare ![image.png](t3-context://v1/image/image_l1) with \
+                    [Image: design.png; ref=image_gone] please"
+                    .into(),
+                images: vec![MessageImage {
+                    id: "att_1".into(),
+                    name: "image.png".into(),
+                    mime_type: "image/png".into(),
+                    size_bytes: Some(168_000),
+                    context_id: Some("image_l1".into()),
+                }],
+            }],
+        )
+    }
+
+    #[test]
+    fn inline_image_references_read_as_chips_never_as_their_ids() {
+        let runtime = runtime_of(with_inline_images);
+        let shown = texts(&runtime);
+        let prose = shown
+            .iter()
+            .find(|text| text.starts_with("Compare"))
+            .unwrap_or_else(|| panic!("the prompt is drawn: {shown:?}"));
+        assert_eq!(
+            prose.replace(['\u{2066}', '\u{2069}'], ""),
+            "Compare image.png\u{a0}165 KB with design.png please",
+            "each reference reads as its chip's name (and size), the chips bidi-isolated"
+        );
+        for leaked in [
+            "ref=",
+            "t3-context",
+            "image_l1",
+            "image_gone",
+            ".invalid",
+            "](",
+        ] {
+            assert!(
+                shown.iter().all(|text| !text.contains(leaked)),
+                "{leaked} leaked into {shown:?}"
+            );
+        }
+        assert!(
+            runtime.presented("turn/inline/image/att_1").is_some(),
+            "the image still shows above the words, as the web's media block does"
         );
     }
 

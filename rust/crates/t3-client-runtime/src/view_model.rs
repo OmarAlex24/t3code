@@ -665,10 +665,22 @@ pub struct MessageImage {
     pub name: String,
     /// Its `image/*` type.
     pub mime_type: String,
+    /// Its size, when the message said.
+    pub size_bytes: Option<u64>,
+    /// The id of the inline chip naming it in the text: its `context` record's `contextId`.
+    pub context_id: Option<String>,
 }
 
-/// The images among a message item's `attachments`.
+/// The images among a message item's `attachments`, each with the chip its `context` binds to
+/// it (an `image` record whose `attachmentId` is its id).
 fn message_images(item: &Value) -> Vec<MessageImage> {
+    let records: Vec<&Value> = item
+        .pointer("/context/records")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|record| record.get("kind").and_then(Value::as_str) == Some("image"))
+        .collect();
     item.get("attachments")
         .and_then(Value::as_array)
         .into_iter()
@@ -676,10 +688,17 @@ fn message_images(item: &Value) -> Vec<MessageImage> {
         .filter(|attachment| attachment.get("type").and_then(Value::as_str) == Some("image"))
         .filter_map(|attachment| {
             let field = |key: &str| attachment.get(key).and_then(Value::as_str);
+            let id = field("id")?;
+            let context_id = records
+                .iter()
+                .find(|record| record.get("attachmentId").and_then(Value::as_str) == Some(id))
+                .and_then(|record| record.get("contextId").and_then(Value::as_str));
             Some(MessageImage {
-                id: field("id")?.to_owned(),
+                id: id.to_owned(),
                 name: field("name").unwrap_or("image").to_owned(),
                 mime_type: field("mimeType").unwrap_or_default().to_owned(),
+                size_bytes: attachment.get("sizeBytes").and_then(Value::as_u64),
+                context_id: context_id.map(str::to_owned),
             })
         })
         .collect()

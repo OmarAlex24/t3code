@@ -1,12 +1,15 @@
 //! The images the composer carries into the next message: pasted (`⌘V`) or picked with the
-//! paperclip, checked against the server's limits, shown as thumbnails, and uploaded on send.
+//! paperclip, checked against the server's limits, shown as thumbnails, and uploaded on send;
+//! and the small square thumbnails their inline chips draw.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rune::{ClipboardContent, Image, ImageCache, Waker};
+use rune::{ClipboardContent, Image, ImageCache, Pixels, Waker};
 use t3_client_runtime::commands::MAX_IMAGE_BYTES;
+use t3_client_runtime::context_references::format_attachment_size;
 
 /// The thumbnail's side in points (`ComposerAttachmentMediaRow`'s `h-16 w-16` tile).
 pub const THUMBNAIL: f32 = 64.0;
@@ -277,11 +280,141 @@ fn pick_image_file() -> Result<Option<PathBuf>, String> {
     Err("Picking a file isn't available on this platform yet. Paste the image instead.".into())
 }
 
+/// `middleTruncateAttachmentName`: a name longer than `max` characters keeps its start and its
+/// last 14 (its extension), joined by an ellipsis.
+#[must_use]
+pub fn middle_truncate_name(name: &str, max: usize) -> String {
+    let characters: Vec<char> = name.chars().collect();
+    if characters.len() <= max {
+        return name.to_owned();
+    }
+    match max {
+        0 => return String::new(),
+        1 => return "…".to_owned(),
+        _ => {}
+    }
+    let available = max - 1;
+    let suffix = (available - 1).min(if available >= 18 {
+        14
+    } else {
+        available.div_ceil(2)
+    });
+    let prefix = available - suffix;
+    let mut out: String = characters[..prefix].iter().collect();
+    out.push('…');
+    out.extend(&characters[characters.len() - suffix..]);
+    out
+}
+
+/// What an image's chip reads in the draft (`ImageChipButton`): its name, cut in the middle past
+/// 36 characters, and its size.
+#[must_use]
+pub fn chip_label(attachment: &PendingImageAttachment) -> String {
+    format!(
+        "{} {}",
+        middle_truncate_name(&attachment.name, 36),
+        format_attachment_size(attachment.bytes.len() as u64)
+    )
+}
+
+/// A chip thumbnail's side in device pixels: one `text-sm` em (14 points) at
+/// [`crate::favicons::DECODE_SCALE`].
+const CHIP_PIXELS: usize = 42;
+/// `rounded-sm` (2 of the em's 14 points) in device pixels.
+const CHIP_RADIUS: f32 = 6.0;
+
+/// The thumbnails inline image chips draw (`size-[1em] rounded-sm object-cover`): each image's
+/// centre cropped square and rounded, made once and kept by the image's key.
+#[derive(Default)]
+pub struct ChipThumbnails(HashMap<String, Pixels>);
+
+impl ChipThumbnails {
+    /// Past this many, the next new one starts the cache over.
+    const MAX: usize = 256;
+
+    /// `image`'s chip thumbnail, kept as `key`; `None` until it has decoded.
+    pub fn get(&mut self, key: &str, image: &Image) -> Option<Pixels> {
+        if let Some(pixels) = self.0.get(key) {
+            return Some(pixels.clone());
+        }
+        if !image.is_ready() || image.error().is_some() {
+            return None;
+        }
+        let (width, height, rgba) = image.pixels().to_rgba()?;
+        if self.0.len() >= Self::MAX {
+            self.0.clear();
+        }
+        let pixels = cover_square(width as usize, height as usize, &rgba);
+        self.0.insert(key.to_owned(), pixels.clone());
+        Some(pixels)
+    }
+}
+
+/// The square at the centre of a `width`×`height` straight-alpha RGBA image, averaged down to
+/// [`CHIP_PIXELS`] with [`CHIP_RADIUS`] corners.
+// reason: pixel indices and channel averages stay within their integer ranges.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
+fn cover_square(width: usize, height: usize, rgba: &[u8]) -> Pixels {
+    let side = width.min(height).max(1);
+    let (left, top) = (
+        (width - side.min(width)) / 2,
+        (height - side.min(height)) / 2,
+    );
+    let out_side = CHIP_PIXELS.min(side);
+    let radius = CHIP_RADIUS * out_side as f32 / CHIP_PIXELS as f32;
+    let mut out = vec![0_u8; out_side * out_side * 4];
+    for y in 0..out_side {
+        let (y0, y1) = (
+            y * side / out_side,
+            ((y + 1) * side / out_side).max(y * side / out_side + 1),
+        );
+        for x in 0..out_side {
+            let (x0, x1) = (
+                x * side / out_side,
+                ((x + 1) * side / out_side).max(x * side / out_side + 1),
+            );
+            let (mut color, mut alpha, mut count) = ([0_u64; 3], 0_u64, 0_u64);
+            for sy in (top + y0)..(top + y1).min(height) {
+                for sx in (left + x0)..(left + x1).min(width) {
+                    let at = (sy * width + sx) * 4;
+                    let Some(pixel) = rgba.get(at..at + 4) else {
+                        continue;
+                    };
+                    let a = u64::from(pixel[3]);
+                    for (sum, channel) in color.iter_mut().zip(pixel) {
+                        *sum += u64::from(*channel) * a;
+                    }
+                    alpha += a;
+                    count += 1;
+                }
+            }
+            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let edge = out_side as f32 - radius;
+            let (dx, dy) = (cx - cx.clamp(radius, edge), cy - cy.clamp(radius, edge));
+            let coverage = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+            let at = (y * out_side + x) * 4;
+            for (target, sum) in out[at..at + 3].iter_mut().zip(color) {
+                *target = sum.checked_div(alpha).unwrap_or(0) as u8;
+            }
+            let mean = alpha as f32 / count.max(1) as f32;
+            out[at + 3] = (mean * coverage).round() as u8;
+        }
+    }
+    Pixels::from_rgba(out_side as u32, out_side as u32, out)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{PendingImageAttachment, html_is_only_image, paste_takes_images};
+    use super::{
+        PendingImageAttachment, chip_label, cover_square, html_is_only_image, middle_truncate_name,
+        paste_takes_images,
+    };
 
     #[test]
     fn a_paste_is_images_only_when_the_text_is_not_the_message() {
@@ -328,5 +461,49 @@ mod tests {
         huge.resize(t3_client_runtime::commands::MAX_IMAGE_BYTES + 1, 0);
         let refused = PendingImageAttachment::from_bytes("big.png", huge).expect_err("too big");
         assert!(refused.contains("larger than 10 MB"), "{refused}");
+    }
+
+    #[test]
+    fn a_chip_reads_its_name_cut_in_the_middle_and_its_size() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.resize(168_000, 0);
+        let pasted = PendingImageAttachment::from_bytes("image.png", png).expect("a png");
+        assert_eq!(chip_label(&pasted), "image.png 165 KB");
+        assert_eq!(
+            middle_truncate_name("Screenshot 2026-12-09 at 15.24.31 copy.png", 36),
+            "Screenshot 2026-12-09…24.31 copy.png"
+        );
+        assert_eq!(middle_truncate_name("short.png", 36), "short.png");
+    }
+
+    #[test]
+    fn a_chip_thumbnail_is_the_centre_square_with_rounded_corners() {
+        // A 4x2 image: red on the outer columns, blue in the middle two.
+        let mut rgba = Vec::new();
+        for _ in 0..2 {
+            for column in 0..4 {
+                rgba.extend(if column == 0 || column == 3 {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 0, 255, 255]
+                });
+            }
+        }
+        let (width, height, pixels) = cover_square(4, 2, &rgba).to_rgba().expect("pixels");
+        assert_eq!((width, height), (2, 2));
+        assert!(
+            pixels.chunks(4).all(|pixel| pixel[..3] == [0, 0, 255]),
+            "the red edges are cropped away: {pixels:?}"
+        );
+        let mut big = Vec::new();
+        for _ in 0..(120 * 90) {
+            big.extend([10, 200, 30, 255]);
+        }
+        let (side, _, pixels) = cover_square(120, 90, &big).to_rgba().expect("pixels");
+        assert_eq!(side, 42);
+        let alpha = |x: usize, y: usize| pixels[(y * 42 + x) * 4 + 3];
+        assert_eq!(alpha(0, 0), 0, "a rounded corner");
+        assert_eq!(alpha(21, 21), 255);
+        assert_eq!(alpha(21, 0), 255, "an edge's middle stays square");
     }
 }

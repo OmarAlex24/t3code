@@ -1469,6 +1469,8 @@ pub mod type_ {
     pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
     /// `text-2xs` (11px): keycaps' neighbours, counters and dense metadata.
     pub const MICRO: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
+    /// `text-3xs` (10px) in a chip's medium weight: an image chip's size.
+    pub const CHIP_SIZE: TextStyle = TextStyle::new(10.0, 500.0).lh(14.0);
     /// The wordmark's "T3".
     pub const BRAND: TextStyle = TextStyle::new(14.0, 700.0).lh(20.0);
     /// The wordmark's "Code".

@@ -10,6 +10,10 @@ use serde_json::{Map, Value};
 use t3_client_runtime::commands::{
     self, ApprovalDecision, DispatchMode, ModelSelection, RuntimeMode, RuntimeResponse,
 };
+use t3_client_runtime::context_references::{
+    ContextReference, collect_composer_context_references, format_composer_context_reference,
+    inline_context_reference_replacement, inline_reference_removals,
+};
 use t3_client_runtime::local_server::LiveT3Server;
 use t3_client_runtime::paired_session::SavedPairing;
 use t3_client_runtime::settings::{
@@ -618,6 +622,8 @@ pub struct App {
     pub minimap: std::cell::RefCell<crate::view::minimap::MinimapLayout>,
     /// The glyphs drawn ahead of chat links, rasterized once per ink.
     pub link_images: rune::ImageCache,
+    /// The thumbnails inline image chips draw, in the draft and in sent messages.
+    pub chip_thumbnails: Arc<std::sync::Mutex<crate::attachments::ChipThumbnails>>,
     /// The details card's open menu.
     pub details_menu: Option<DetailsMenu>,
     /// The threads whose inline details card was closed this session (`inlineOpen: false`).
@@ -733,6 +739,7 @@ impl App {
             mac: cfg!(target_os = "macos"),
             attachments: ComposerAttachments::new(window_waker(link.as_ref())),
             link_images: rune::ImageCache::new(window_waker(link.as_ref())),
+            chip_thumbnails: Arc::default(),
             details_closed: HashSet::new(),
             link,
             now_ms,
@@ -1499,7 +1506,7 @@ impl App {
             return;
         }
         let mode = self.dispatch_mode(alternate);
-        let text = self.draft.text.trim().to_owned();
+        let text = self.composer_prompt().trim().to_owned();
         let model = self.model_choices.remove(&thread_id);
         let images = self.attachments.take();
         self.send(UiCommand::Send {
@@ -1555,26 +1562,156 @@ impl App {
         let Some(failed) = self.failed_sends.remove(thread_id) else {
             return;
         };
-        let text = merge_draft_text(&self.draft.text, &failed.text);
-        let mut draft = TextEdit::new(&text);
-        draft.focused = self.draft.focused;
-        self.draft = draft;
         for image in failed.images {
             self.attachments.add(image);
         }
+        if self.draft.text.trim().is_empty() {
+            let mut draft = TextEdit::new("");
+            draft.focused = self.draft.focused;
+            self.draft = draft;
+        } else if !failed.text.is_empty() {
+            self.draft.set_caret(self.draft.text.len());
+            self.draft.insert("\n\n");
+        }
+        self.write_prompt(&failed.text);
         if let Some(model) = failed.model {
             self.model_choices.entry(failed.thread_id).or_insert(model);
         }
     }
 
-    /// Attaches the images a paste into the composer holds; false leaves a text paste to the
-    /// field.
+    /// Attaches the images a paste into the composer holds, naming them with chips at the caret;
+    /// false leaves a text paste to the field.
     pub fn paste_images(&mut self, content: &rune::ClipboardContent) -> bool {
+        let first = self.attachments.images.len();
         let Some(refused) = self.attachments.paste(content) else {
             return false;
         };
+        self.chip_attached_from(first);
         self.refuse_attachments(refused);
         true
+    }
+
+    /// Attaches the images a background read (a pick or a pasted file) brought, naming them as a
+    /// paste does; true when any landed.
+    fn take_attachment_arrivals(&mut self) -> bool {
+        let first = self.attachments.images.len();
+        let Some(refused) = self.attachments.take_arrivals() else {
+            return false;
+        };
+        self.chip_attached_from(first);
+        self.refuse_attachments(refused);
+        true
+    }
+
+    /// Names the images attached from index `first` on with inline chips at the caret, as the
+    /// web composer does for images added beside words already typed (`imageAttachmentsGetChips`,
+    /// `inlineContextReferenceReplacement`); added to a draft without words they stay
+    /// thumbnails alone.
+    fn chip_attached_from(&mut self, first: usize) {
+        let Some(added) = self.attachments.images.get(first..) else {
+            return;
+        };
+        if added.is_empty() || draft_words(&self.draft).trim().is_empty() {
+            return;
+        }
+        let named: Vec<(String, String)> = added
+            .iter()
+            .map(|image| (image.attachment.context_id(), image.attachment.name.clone()))
+            .collect();
+        let references: Vec<ContextReference<'_>> = named
+            .iter()
+            .map(|(context_id, name)| ContextReference {
+                kind: "image",
+                context_id,
+                label: name,
+            })
+            .collect();
+        let (start, end) = self.draft.range();
+        let edit = inline_context_reference_replacement(&self.draft.text, start..end, &references);
+        self.draft.set_selection(edit.start, edit.end);
+        self.write_prompt(&edit.text);
+    }
+
+    /// Writes `prompt` over the draft's selection: each reference to an attached image as its
+    /// chip, everything else as typed.
+    fn write_prompt(&mut self, prompt: &str) {
+        let mut at = 0;
+        for reference in collect_composer_context_references(prompt) {
+            let Some(image) = self
+                .attachments
+                .images
+                .iter()
+                .find(|image| image.attachment.context_id() == reference.context_id)
+            else {
+                continue;
+            };
+            let label = crate::attachments::chip_label(&image.attachment);
+            if at < reference.start {
+                self.draft.insert(&prompt[at..reference.start]);
+            }
+            self.draft.insert_pill(reference.context_id, &label);
+            at = reference.end;
+        }
+        if at < prompt.len() {
+            self.draft.insert(&prompt[at..]);
+        }
+    }
+
+    /// The draft as the message's text: each image chip written as its reference
+    /// (`![name](t3-context://v1/image/<id>)`), as the web serializes its chips.
+    #[must_use]
+    pub fn composer_prompt(&self) -> String {
+        let text = &self.draft.text;
+        let mut prompt = String::with_capacity(text.len());
+        let mut at = 0;
+        for (range, id) in self.draft.pills() {
+            prompt.push_str(&text[at..range.start]);
+            match self
+                .attachments
+                .images
+                .iter()
+                .find(|image| image.attachment.context_id() == id)
+            {
+                Some(image) => prompt.push_str(&format_composer_context_reference(
+                    "image",
+                    id,
+                    &image.attachment.name,
+                )),
+                None => prompt.push_str(&text[range.clone()]),
+            }
+            at = range.end;
+        }
+        prompt.push_str(&text[at..]);
+        prompt
+    }
+
+    /// Drops the image keyed `key` and every chip naming it, each with a neighbouring space
+    /// (`removeImage`, `removeInlineContextReference`).
+    pub fn remove_image(&mut self, key: u64) {
+        let Some(image) = self
+            .attachments
+            .images
+            .iter()
+            .find(|image| image.key == key)
+        else {
+            return;
+        };
+        let context_id = image.attachment.context_id();
+        let chips: Vec<std::ops::Range<usize>> = self
+            .draft
+            .pills()
+            .filter(|(_, id)| *id == context_id)
+            .map(|(range, _)| range)
+            .collect();
+        if !chips.is_empty() {
+            let (removals, caret) = inline_reference_removals(&self.draft.text, &chips);
+            for removal in removals {
+                self.draft.set_selection(removal.start, removal.end);
+                self.draft.insert("");
+            }
+            self.draft.set_caret(caret);
+        }
+        self.attachments.remove(key);
     }
 
     /// Shows why images could not be attached.
@@ -2880,6 +3017,18 @@ pub fn terminal_bytes(event: &KeyEvent) -> Option<String> {
     Some(text)
 }
 
+/// The draft's own words: its text without the chips in it (`stripInlineContextReferences`).
+fn draft_words(draft: &TextEdit) -> String {
+    let mut words = String::with_capacity(draft.text.len());
+    let mut at = 0;
+    for (range, _) in draft.pills() {
+        words.push_str(&draft.text[at..range.start]);
+        at = range.end;
+    }
+    words.push_str(&draft.text[at..]);
+    words
+}
+
 /// A failed send's text written back after anything typed since (`restoreComposerDraft`).
 fn merge_draft_text(current: &str, failed: &str) -> String {
     if current.trim().is_empty() {
@@ -2894,15 +3043,12 @@ fn merge_draft_text(current: &str, failed: &str) -> String {
 /// `AppSpec::poll`: re-derives when the runtime thread changed the store; PTY output alone
 /// re-reads only the drawer.
 pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
-    let attached = app
-        .attachments
-        .take_arrivals()
-        .map(|refused| app.refuse_attachments(refused));
+    let attached = app.take_attachment_arrivals();
     let copied = app.timeline_ui.tick(clock, tx)
         | crate::view::timeline::tick_clock(app, tx)
         | app.composer_mentions.take_answer()
         | crate::view::workspace::take_utility_answers(app)
-        | attached.is_some();
+        | attached;
     let (revision, view_revision) = app
         .store
         .read(|state| (state.revision(), state.view_revision()));
@@ -2955,6 +3101,9 @@ mod tests {
     use t3_client_runtime::store::ConnectionStatus;
     use t3_client_runtime::wire::ShellStreamItem;
     use tokio::sync::mpsc;
+
+    use rune::TextEdit;
+    use t3_client_runtime::store::FailedSend;
 
     use super::{App, Link, Overlay, UiCommand};
     use crate::attachments::PendingImageAttachment;
@@ -3358,6 +3507,103 @@ mod tests {
                 images: vec![image],
                 mode: t3_client_runtime::commands::DispatchMode::Auto,
             }]
+        );
+    }
+
+    #[test]
+    fn a_screenshot_pasted_into_words_lands_as_an_inline_chip_and_sends_as_its_reference() {
+        let (mut app, mut receiver) = app();
+        app.select_thread("new");
+        sent(&mut receiver);
+        let screenshot = || {
+            rune::ClipboardContent::new("")
+                .with_image(rune::ClipboardImage::from_png(PNG).expect("png"))
+        };
+        // Into an empty draft it stays a thumbnail, as on the web.
+        assert!(app.paste_images(&screenshot()));
+        assert_eq!(app.draft.pills().count(), 0);
+        app.remove_image(app.attachments.images[0].key);
+        assert!(app.attachments.is_empty());
+
+        app.draft = TextEdit::new("Compare with the design");
+        app.draft.set_caret("Compare ".len());
+        assert!(app.paste_images(&screenshot()));
+        let image = app.attachments.images[0].attachment.clone();
+        let label = crate::attachments::chip_label(&image);
+        assert!(
+            label.starts_with("image.png ") && label.ends_with(" KB"),
+            "{label}"
+        );
+        let chips: Vec<(std::ops::Range<usize>, String)> = app
+            .draft
+            .pills()
+            .map(|(range, id)| (range, id.to_owned()))
+            .collect();
+        let at = "Compare ".len();
+        assert_eq!(chips, [(at..at + label.len(), image.context_id())]);
+        assert_eq!(app.draft.text, format!("Compare {label} with the design"));
+        assert!(!app.draft.text.contains("ref=") && !app.draft.text.contains("t3-context"));
+        let reference = format!("![image.png](t3-context://v1/image/{})", image.context_id());
+        assert_eq!(
+            app.composer_prompt(),
+            format!("Compare {reference} with the design")
+        );
+
+        // Mid-word, a second one gets a space before it too.
+        app.draft.set_caret("Compare".len() - 2);
+        assert!(app.paste_images(&screenshot()));
+        let second = app.attachments.images[1].attachment.clone();
+        assert_eq!(
+            app.composer_prompt(),
+            format!(
+                "Compa ![image.png](t3-context://v1/image/{}) re {reference} with the design",
+                second.context_id()
+            ),
+            "the space after the chip takes the place of none"
+        );
+
+        // Removing its thumbnail takes the chip and a space beside it.
+        app.remove_image(app.attachments.images[1].key);
+        assert_eq!(app.draft.text, format!("Compa re {label} with the design"));
+
+        app.submit();
+        let sends: Vec<UiCommand> = sent(&mut receiver)
+            .into_iter()
+            .filter(|command| matches!(command, UiCommand::Send { .. }))
+            .collect();
+        assert_eq!(
+            sends,
+            [UiCommand::Send {
+                thread_id: "new".into(),
+                text: format!("Compa re {reference} with the design"),
+                model: None,
+                images: vec![image.clone()],
+                mode: t3_client_runtime::commands::DispatchMode::Auto,
+            }]
+        );
+        assert!(app.draft.text.is_empty() && app.attachments.is_empty());
+
+        // A send the server refused comes back with its chip.
+        app.store.update(|state| {
+            state.fail_send(FailedSend {
+                thread_id: "new".into(),
+                text: format!("Compa re {reference} with the design"),
+                model: None,
+                images: vec![image.clone()],
+            });
+        });
+        app.refresh();
+        assert_eq!(app.draft.text, format!("Compa re {label} with the design"));
+        assert_eq!(
+            app.draft
+                .pills()
+                .map(|(_, id)| id.to_owned())
+                .collect::<Vec<_>>(),
+            [image.context_id()]
+        );
+        assert_eq!(
+            app.composer_prompt(),
+            format!("Compa re {reference} with the design")
         );
     }
 
