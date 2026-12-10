@@ -18,6 +18,7 @@ pub mod pull_requests_panel;
 pub mod settings;
 pub mod sidebar;
 pub mod stage_backdrop;
+pub mod surfaces;
 pub mod syntax;
 pub mod terminal;
 pub mod timeline;
@@ -77,6 +78,17 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         workspace_width,
     )));
     let mut layers = vec![shell];
+    // The row's rect only while its hover card shows, so the view re-runs on scroll then alone.
+    if sidebar_visible
+        && let Some(preview) = app.sidebar_ui.preview.as_deref()
+        && let Some(rect) = cx.window_layout(&format!("thread/{preview}"))
+    {
+        layers.extend(
+            sidebar::hover_card(app, rect, &palette)
+                .into_iter()
+                .flatten(),
+        );
+    }
     if let Some(model) = app.vm.inspector.as_ref().filter(|_| app.panel.is_none()) {
         let inline = app.details_inline();
         if !inline && app.ui.inspector_popover {

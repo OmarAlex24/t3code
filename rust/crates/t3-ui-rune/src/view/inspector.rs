@@ -9,6 +9,7 @@ use rune::tok::TextStyle;
 use rune::{Align, Color, El, HasPopup, Icon, ScrollSpec, Side, col, el, row, text};
 use t3_client_runtime::editors::EditorId;
 use t3_client_runtime::view_model::details::{GitActionIcon, GitActionKind};
+use t3_client_runtime::view_model::pull_requests::{ChecksState, PullRequestLine};
 use t3_client_runtime::view_model::{InspectorAgent, InspectorModel, RowStatus, SubagentState};
 
 use crate::app::{App, DetailsMenu};
@@ -17,7 +18,7 @@ use crate::icons;
 use crate::motion;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::glyph;
-use crate::view::sidebar::{machine_icon, visible_rows};
+use crate::view::sidebar::{machine_icon, pull_request_tone, visible_rows};
 
 /// `--thread-details-panel-width` (17.5rem).
 pub const CARD_WIDTH: f32 = 280.0;
@@ -304,7 +305,7 @@ fn script_icon(icon: &str) -> &'static Icon {
 }
 
 /// `ProjectScriptsControl` in the panel: the first script beside the chevron that lists them
-/// all, or `Actions` while the project has none.
+/// all, or `Add project script` while the project has none.
 fn scripts(app: &App, model: &InspectorModel, palette: &Palette) -> El {
     let open = app.details_menu == Some(DetailsMenu::Scripts);
     let first = match model.scripts.first() {
@@ -319,14 +320,13 @@ fn scripts(app: &App, model: &InspectorModel, palette: &Palette) -> El {
             )
             .on_press(move |app: &mut App| app.run_project_script(&command))
         }
-        None => primary(
-            "thread-details/scripts/run",
-            "Project actions",
-            row_icon(&icons::WRENCH, palette),
-            "Actions",
-            palette,
-        )
-        .on_press(|app: &mut App| app.toggle_details_menu(DetailsMenu::Scripts)),
+        // `ProjectScriptsControl` without scripts: one `+ Add project script` row.
+        None => {
+            return button_row("thread-details/scripts/add", "Add project script", palette)
+                .on_press(App::add_project_script)
+                .child(glyph(&icons::PLUS, 14.0, palette.muted))
+                .child(row_label("Add project script", palette));
+        }
     };
     split(
         "thread-details/scripts",
@@ -468,6 +468,7 @@ fn git_section(app: &App, model: &InspectorModel, palette: &Palette) -> El {
             branch_open,
             palette,
         ))
+        .children(pull_request_rows(app, model, palette))
         .child(split(
             "thread-details/git",
             quick,
@@ -477,6 +478,131 @@ fn git_section(app: &App, model: &InspectorModel, palette: &Palette) -> El {
             palette,
         ))
         .child(changes(model, palette))
+}
+
+/// `CHECKS_STATE_PRESENTATION`: the rollup's glyph and tone.
+fn checks_glyph(checks: ChecksState, palette: &Palette) -> El {
+    let (glyph_icon, ink) = match checks {
+        ChecksState::Passing => (&icons::CIRCLE_CHECK, palette.success),
+        ChecksState::Failing => (&icons::CIRCLE_X, palette.error),
+        ChecksState::Pending => (&icons::CIRCLE_DOT, palette.warning),
+    };
+    glyph(glyph_icon, 14.0, ink)
+}
+
+/// One linked pull request (`ThreadDetailsPrRow`): its state glyph and title, then `#N` and its
+/// checks on a second line once a snapshot reports them (a draft's checks stay hidden); without
+/// them, one `#N: title` row. A press opens it.
+fn pull_request_row(line: &PullRequestLine, palette: &Palette) -> El {
+    let key = format!("thread-details/pr/{}", line.number);
+    let (state_icon, tone) = pull_request_tone(line.state, palette);
+    let label = format!("#{}: {}", line.number, line.title);
+    let open = button_row(&key, &label, palette)
+        .help(label.clone())
+        .on_press_tx(crate::view::pull_requests_panel::open_link::<App>(
+            line.url.clone(),
+        ))
+        .child(glyph(state_icon, 16.0, tone));
+    let checks = line
+        .checks
+        .filter(|_| line.state != Some(t3_client_runtime::view_model::PullRequestState::Draft));
+    let Some(checks) = checks else {
+        return open.child(row_label(&label, palette));
+    };
+    col()
+        .key(format!("{key}/block"))
+        .w_full()
+        .pb(6.0)
+        .child(
+            open.h_fit().min_h(32.0).py(7.0).child(
+                text(line.title.clone())
+                    .font(ROW)
+                    .color(palette.foreground.alpha(0.8))
+                    .wrap()
+                    .max_lines(2)
+                    .grow(1.0)
+                    .min_w(0.0),
+            ),
+        )
+        .child(
+            row()
+                .key(format!("{key}/meta"))
+                .w_full()
+                .h(20.0)
+                .pl(36.0)
+                .pr(10.0)
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text(format!("#{}", line.number))
+                        .font(type_::SMALL)
+                        .color(palette.muted)
+                        .font_features([(*b"tnum", 1)]),
+                )
+                .child(checks_glyph(checks, palette)),
+        )
+}
+
+/// `ThreadDetailsThreadPrRows`: the current pull request under the branch, the rest of the
+/// thread's linked pull requests behind `Show N more` / `Show less`, open per thread.
+fn pull_request_rows(app: &App, model: &InspectorModel, palette: &Palette) -> Vec<El> {
+    let Some((current, rest)) = model.pull_requests.split_first() else {
+        return Vec::new();
+    };
+    let mut rows = vec![pull_request_row(current, palette)];
+    if rest.is_empty() {
+        return rows;
+    }
+    let toggle_key = pull_requests_key(app);
+    let open = app.timeline_ui.is_expanded(&toggle_key);
+    if open {
+        rows.push(motion::fold(
+            col()
+                .key("thread-details/pr-list")
+                .role("list")
+                .w_full()
+                .children(rest.iter().map(|line| pull_request_row(line, palette))),
+        ));
+    }
+    let words = if open {
+        "Show less".to_owned()
+    } else {
+        format!("Show {} more", rest.len())
+    };
+    rows.push(
+        button_row("thread-details/pr-more", &words, palette)
+            .press_scale(1.0)
+            .expanded(open)
+            .on_press_tx(move |app: &mut App, tx: &mut rune::Tx| {
+                tx.motion_curve(crate::view::timeline::FOLD);
+                app.timeline_ui.toggle(&toggle_key);
+            })
+            .child(row_icon(
+                if open {
+                    &icons::CHEVRON_UP
+                } else {
+                    &icons::CHEVRON_DOWN
+                },
+                palette,
+            ))
+            .child(
+                text(words)
+                    .font(ROW)
+                    .color(palette.muted)
+                    .truncate()
+                    .grow(1.0)
+                    .min_w(0.0),
+            ),
+    );
+    rows
+}
+
+/// The open set's key for the open thread's pull request list (`useThreadDetailsExpanded`).
+fn pull_requests_key(app: &App) -> String {
+    format!(
+        "thread-details/pull-requests/{}",
+        app.ui.selected_thread.as_deref().unwrap_or_default()
+    )
 }
 
 /// `formatCompactElapsedSeconds`: `42s`, `3m`, `1.5h`, then whole hours from ten.
@@ -558,7 +684,7 @@ fn relationship_icon(
 /// with its status dot, its title, and on the right how long it has run (`AgentElapsed
 /// compact`) or where it stands; a task in a linked environment says where (`on Boat · 2m`).
 /// A press opens its thread.
-fn agent_row(app: &App, agent: &InspectorAgent, palette: &Palette) -> El {
+pub(crate) fn agent_row(app: &App, agent: &InspectorAgent, palette: &Palette) -> El {
     let target = crate::view::links::ThreadLink {
         environment_id: agent.environment_id.clone(),
         thread_id: agent.thread_id.clone(),
@@ -599,10 +725,49 @@ fn agent_row(app: &App, agent: &InspectorAgent, palette: &Palette) -> El {
         )
 }
 
-/// `ThreadRelationshipsPanel`'s Lineage: its heading while an agent still runs, the agents that
-/// have not finished, then `Previous agents  N failed  M  ›` (the failed count in destructive
-/// ink, only when one failed), which unfolds onto the rest. A lone
-/// `Previous agents` names itself, so the heading stays hidden then.
+/// The Lineage heading (`showHeading`: any subagent, running or previous, brings it), `· N
+/// running` while agents run, with the button that opens the Subagents surface.
+fn lineage_heading(running: usize, palette: &Palette) -> El {
+    let title = if running > 0 {
+        format!("Lineage · {running} running")
+    } else {
+        "Lineage".to_owned()
+    };
+    row()
+        .key("thread-details/lineage-heading")
+        .min_h(32.0)
+        .mb(4.0)
+        .pl(10.0)
+        .gap(4.0)
+        .center_y()
+        .child(
+            text(title)
+                .font(HEADING)
+                .color(palette.muted)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(crate::view::workspace::pointer(
+            el().key("thread-details/lineage-panel")
+                .role("button")
+                .label("Open subagents in panel")
+                .help("Open subagents in panel")
+                .size(24.0, 24.0)
+                .center()
+                .radius(metrics::CONTROL_RADIUS)
+                .hover_fill(hover_surface(palette))
+                .on_press(|app: &mut App| {
+                    app.open_surface(crate::app::Surface::Subagents);
+                })
+                .child(glyph(&icons::PANEL_RIGHT, 14.0, palette.muted)),
+        ))
+}
+
+/// `ThreadRelationshipsPanel`'s Lineage: its heading (`Lineage · N running` while agents run)
+/// with the button that opens the subagents surface, the agents that have not finished, then
+/// `Previous agents  N failed  M  ›` (the failed count in destructive ink, only when one failed),
+/// which unfolds onto the rest.
 fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El> {
     if agents.is_empty() {
         return None;
@@ -614,23 +779,8 @@ fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El
         .iter()
         .filter(|agent| agent.status == RowStatus::Working)
         .count();
-    let mut unit = section("thread-details/lineage-section", false, palette);
-    if !active.is_empty() {
-        let title = if running > 0 {
-            format!("Lineage · {running} running")
-        } else {
-            "Lineage".to_owned()
-        };
-        unit = unit.child(
-            row()
-                .key("thread-details/lineage-heading")
-                .min_h(32.0)
-                .mb(4.0)
-                .px(10.0)
-                .center_y()
-                .child(text(title).font(HEADING).color(palette.muted).truncate()),
-        );
-    }
+    let mut unit = section("thread-details/lineage-section", false, palette)
+        .child(lineage_heading(running, palette));
     unit = unit.children(
         active
             .into_iter()

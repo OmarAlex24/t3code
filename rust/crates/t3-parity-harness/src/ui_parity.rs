@@ -36,11 +36,21 @@ pub enum UiParityScenarioId {
     CommandPalette,
     /// The Usage modal on its Cost tab.
     UsageModal,
+    /// A sidebar row's hover card beside the sidebar: title, project, machine, branch, worktree,
+    /// model and the linked pull requests with a stack and `+N more`.
+    SidebarHoverPreview,
+    /// The right split pane beside the chat with its `Open a surface` launcher.
+    SurfacePickerSplit,
+    /// The details card of a thread with 28 linked pull requests, three previous agents and no
+    /// project scripts.
+    ChatDetailsLinkedPrs,
+    /// Six pasted images in the composer's strip with their inline chips.
+    ComposerMultiAttachments,
 }
 
 impl UiParityScenarioId {
     /// Every scenario, in export order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 16] = [
         Self::ChatRichMarkdown,
         Self::ChatActiveTurn,
         Self::ChatComposerImageChips,
@@ -53,6 +63,10 @@ impl UiParityScenarioId {
         Self::SidebarPopulated,
         Self::CommandPalette,
         Self::UsageModal,
+        Self::SidebarHoverPreview,
+        Self::SurfacePickerSplit,
+        Self::ChatDetailsLinkedPrs,
+        Self::ComposerMultiAttachments,
     ];
 
     /// The kebab-case id, as serialized and used in file names.
@@ -70,6 +84,10 @@ impl UiParityScenarioId {
             Self::SidebarPopulated => "sidebar-populated",
             Self::CommandPalette => "command-palette",
             Self::UsageModal => "usage-modal",
+            Self::SidebarHoverPreview => "sidebar-hover-preview",
+            Self::SurfacePickerSplit => "surface-picker-split",
+            Self::ChatDetailsLinkedPrs => "chat-details-linked-prs",
+            Self::ComposerMultiAttachments => "composer-multi-attachments",
         }
     }
 
@@ -146,6 +164,20 @@ pub struct UiParityMetrics {
     pub palette_favicons: Option<u32>,
     /// Each option a palette submenu draws, as `<row>><option>`; empty while it is closed.
     pub palette_submenus: Vec<String>,
+    /// How far the composer's leftmost attached thumbnail sits right of its strip's left edge;
+    /// negative when it is clipped. `None` without attachments.
+    #[serde(default)]
+    pub attachment_strip_left_gap: Option<f32>,
+    /// How many thumbnails the composer's strip draws, `None` without attachments.
+    #[serde(default)]
+    pub attachment_thumbnails: Option<u32>,
+    /// How far the sidebar's hover card reaches past the window's edges (0 when inside), `None`
+    /// while it is closed.
+    #[serde(default)]
+    pub hover_card_overflow: Option<f32>,
+    /// The space between the sidebar's right edge and its hover card, `None` while it is closed.
+    #[serde(default)]
+    pub hover_card_gap: Option<f32>,
 }
 
 /// One scenario rendered in one appearance: what `--ui-parity-export` writes as
@@ -333,7 +365,11 @@ mod tests {
                 "notice_past_worked_for",
                 "palette_rows",
                 "palette_favicons",
-                "palette_submenus"
+                "palette_submenus",
+                "attachment_strip_left_gap",
+                "attachment_thumbnails",
+                "hover_card_overflow",
+                "hover_card_gap"
             ]
         );
         assert_eq!(value["scenario"], "chat-rich-markdown");

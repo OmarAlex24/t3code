@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The UI parity gate in one command: the harness's own tests, a fresh export of every scenario
-# into a temporary directory, and the comparison against the Nightly baselines. Run it from
+# into a temporary directory, the comparison against the Nightly baselines, and the audit of
+# Nightly's TypeScript source against the Rust shell's structure. Run it from
 # anywhere; extra arguments go to compare_parity.py. Exits with the first failing step's code,
 # or 130 on SIGINT / 143 on SIGTERM after killing that step's whole process tree.
 set -euo pipefail
@@ -41,3 +42,12 @@ run_step cargo run -p t3-ui-rune -- --ui-parity-export "$out"
 cd "$repo"
 run_step python3 rust/scripts/ui-parity/compare_parity.py --rust-dir "$out" \
   --baselines rust/parity/nightly_baselines.json --xfail rust/parity/ui_parity_xfail.json "$@"
+
+# Nightly's own source against the Rust shell's structure, when this checkout carries the web
+# client: NIGHTLY_ROOT points it at a newer Nightly checkout instead.
+if [[ -d "$repo/apps/web/src" ]]; then
+  run_step python3 -I rust/scripts/ui-parity/audit_nightly_surface_parity.py --repo "$repo" \
+    --nightly-root "${NIGHTLY_ROOT:-$repo}"
+  run_step python3 -I rust/scripts/ui-parity/audit_nightly_surface_parity.py --repo "$repo" \
+    --nightly-root "${NIGHTLY_ROOT:-$repo}" --self-test
+fi

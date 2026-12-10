@@ -372,6 +372,106 @@ impl Panel {
     }
 }
 
+/// A surface the right split pane hosts (`RightPanelEmptyState`'s actions), in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Surface {
+    /// A web page (desktop only on the web).
+    Browser,
+    /// The thread's shell.
+    Terminal,
+    /// The checkout's files.
+    Files,
+    /// The checkout's changes and source control.
+    Diff,
+    /// The branch's pull request.
+    PullRequest,
+    /// The thread's linked pull requests and issues.
+    LinkedItems,
+    /// A simulator or emulator.
+    Device,
+    /// The thread's subagents.
+    Subagents,
+    /// A side question beside the thread.
+    SideChat,
+}
+
+impl Surface {
+    /// Every surface, in the launcher's order.
+    pub const ALL: [Self; 9] = [
+        Self::Browser,
+        Self::Terminal,
+        Self::Files,
+        Self::Diff,
+        Self::PullRequest,
+        Self::LinkedItems,
+        Self::Device,
+        Self::Subagents,
+        Self::SideChat,
+    ];
+
+    /// Its name in the launcher and on its tab.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Browser => "Browser",
+            Self::Terminal => "Terminal",
+            Self::Files => "Files",
+            Self::Diff => "Diff",
+            Self::PullRequest => "Pull request",
+            Self::LinkedItems => "Linked items",
+            Self::Device => "Device",
+            Self::Subagents => "Subagents",
+            Self::SideChat => "Side chat",
+        }
+    }
+
+    /// The key that opens it while the launcher shows.
+    #[must_use]
+    pub fn shortcut(self) -> char {
+        match self {
+            Self::Browser => 'B',
+            Self::Terminal => 'T',
+            Self::Files => 'F',
+            Self::Diff => 'D',
+            Self::PullRequest => 'P',
+            Self::LinkedItems => 'L',
+            Self::Device => 'M',
+            Self::Subagents => 'A',
+            Self::SideChat => 'S',
+        }
+    }
+
+    /// Its id in element keys.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Browser => "browser",
+            Self::Terminal => "terminal",
+            Self::Files => "files",
+            Self::Diff => "diff",
+            Self::PullRequest => "pull-request",
+            Self::LinkedItems => "linked-items",
+            Self::Device => "device",
+            Self::Subagents => "subagents",
+            Self::SideChat => "side-chat",
+        }
+    }
+}
+
+/// The right split pane (`useRightPanelStore`): whether it shows beside the chat, its tabs in
+/// order, and the one shown; with none shown it offers the surface launcher.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RightPanel {
+    /// Whether the pane shows.
+    pub open: bool,
+    /// The open surfaces, in tab order.
+    pub tabs: Vec<Surface>,
+    /// The surface shown; `None` shows the launcher.
+    pub active: Option<Surface>,
+    /// Whether the pane fills the workspace.
+    pub maximized: bool,
+}
+
 /// Carries [`UiCommand`]s to the runtime thread, which wakes the window through `waker`.
 #[derive(Clone)]
 pub struct Link {
@@ -503,6 +603,26 @@ pub const TERMINAL_CELL: (f32, f32) = (7.2, 18.0);
 const TERMINAL_COLS: std::ops::RangeInclusive<u16> = 2..=1000;
 const TERMINAL_ROWS: std::ops::RangeInclusive<u16> = 2..=500;
 
+/// A thread's unsent composer content (`ComposerThreadDraftState`), held while another thread
+/// shows: its text with chips, its images and the responses it replies to.
+#[derive(Default)]
+pub struct ComposerDraft {
+    /// The text, chips included.
+    pub draft: TextEdit,
+    /// The attached images.
+    pub images: Vec<crate::attachments::ComposerImage>,
+    /// The responses its chips reply to.
+    pub responses: Vec<t3_client_runtime::context_references::ResponseContext>,
+}
+
+impl ComposerDraft {
+    /// Whether there is nothing to keep (`composerDraftHasUserContent`).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.draft.text.trim().is_empty() && self.images.is_empty() && self.responses.is_empty()
+    }
+}
+
 /// The window state Rune renders.
 pub struct App {
     /// The client store the runtime thread fills.
@@ -596,6 +716,8 @@ pub struct App {
     pub was_live: bool,
     /// The panel shown in the workspace's place.
     pub panel: Option<Panel>,
+    /// The right split pane beside the chat.
+    pub right_panel: RightPanel,
     /// The git panel and the checkout it shows.
     pub git: GitPanel,
     /// The checkout the git panel shows.
@@ -633,6 +755,8 @@ pub struct App {
     pub timeline_ui: crate::view::timeline::TimelineUiState,
     /// The images the next message carries.
     pub attachments: ComposerAttachments,
+    /// The other threads' unsent drafts, by thread id (`""` before any thread is open).
+    pub composer_drafts: HashMap<String, ComposerDraft>,
     /// The threads opened before the open one, the latest last (`navigation.back`).
     pub back_stack: Vec<String>,
     /// The threads stepped back from, the latest last (`navigation.forward`).
@@ -761,6 +885,7 @@ impl App {
             responses: Vec::new(),
             was_live,
             panel: None,
+            right_panel: RightPanel::default(),
             git: GitPanel {
                 read_only: true,
                 ..GitPanel::default()
@@ -781,6 +906,7 @@ impl App {
             local_origin: None,
             mac: cfg!(target_os = "macos"),
             attachments: ComposerAttachments::new(window_waker(link.as_ref())),
+            composer_drafts: HashMap::new(),
             link_images: rune::ImageCache::new(window_waker(link.as_ref())),
             chip_thumbnails: Arc::default(),
             details_closed: HashSet::new(),
@@ -959,6 +1085,7 @@ impl App {
                 self.ui.inspector_open = previous
                     .as_ref()
                     .is_none_or(|previous| !self.details_closed.contains(previous));
+                self.switch_composer_draft(previous.as_deref());
                 self.ui.selected_thread = previous;
             }
         }
@@ -1180,7 +1307,35 @@ impl App {
         !stack.is_empty()
     }
 
+    /// Puts the composer's content away under the open thread and takes out `next`'s
+    /// (`draftsByThreadKey`), so each thread keeps its own unsent text, images and replies.
+    fn switch_composer_draft(&mut self, next: Option<&str>) {
+        let current = self.ui.selected_thread.clone().unwrap_or_default();
+        let next = next.unwrap_or_default();
+        if current == next {
+            return;
+        }
+        let focused = self.draft.focused;
+        let held = ComposerDraft {
+            draft: std::mem::take(&mut self.draft),
+            images: std::mem::take(&mut self.attachments.images),
+            responses: std::mem::take(&mut self.responses),
+        };
+        if held.is_empty() {
+            self.composer_drafts.remove(&current);
+        } else {
+            self.composer_drafts.insert(current, held);
+        }
+        let restored = self.composer_drafts.remove(next).unwrap_or_default();
+        self.draft = restored.draft;
+        self.draft.focused = focused;
+        self.attachments.images = restored.images;
+        self.responses = restored.responses;
+        self.composer_mentions.close_for_switch();
+    }
+
     fn open_thread(&mut self, thread_id: &str) {
+        self.switch_composer_draft(Some(thread_id));
         self.ui.selected_thread = Some(thread_id.to_owned());
         self.ui.inspector_open = !self.details_closed.contains(thread_id);
         self.details_menu = None;
@@ -1465,7 +1620,111 @@ impl App {
     /// The `Changes` row: the Git panel with the checkout's changed files.
     pub fn open_changes(&mut self) {
         self.details_menu = None;
-        self.open_panel(Panel::Git);
+        if self.vm.conversation.is_some() {
+            self.open_surface(Surface::Diff);
+        } else {
+            self.open_panel(Panel::Git);
+        }
+    }
+
+    /// Shows or hides the right split pane (`rightPanel.toggle`); it only opens on a thread.
+    pub fn toggle_right_panel(&mut self) {
+        if !self.right_panel.open && self.vm.conversation.is_none() {
+            return;
+        }
+        self.right_panel.open = !self.right_panel.open;
+        if self.right_panel.open {
+            if let Some(surface) = self.right_panel.active {
+                self.mount_surface(surface);
+            }
+        } else {
+            self.right_panel.maximized = false;
+            if self.right_panel.active == Some(Surface::Terminal) && self.ui.terminal_open {
+                self.toggle_terminal();
+            }
+        }
+        self.ui.right_panel_open = self.right_panel.open;
+        self.refresh();
+    }
+
+    /// Opens `surface` in the right split pane, as a new tab unless one shows it already.
+    pub fn open_surface(&mut self, surface: Surface) {
+        if self.vm.conversation.is_none() {
+            return;
+        }
+        self.details_menu = None;
+        self.right_panel.open = true;
+        self.ui.right_panel_open = true;
+        if !self.right_panel.tabs.contains(&surface) {
+            self.right_panel.tabs.push(surface);
+        }
+        self.right_panel.active = Some(surface);
+        self.mount_surface(surface);
+        self.refresh();
+    }
+
+    /// What a surface needs once it shows: the checkout's git, or the thread's shell.
+    fn mount_surface(&mut self, surface: Surface) {
+        match surface {
+            Surface::Diff => {
+                self.git_cwd = self.checkout();
+                self.git.error = None;
+                self.load_panel(Panel::Git);
+            }
+            Surface::Terminal if !self.ui.terminal_open => self.toggle_terminal(),
+            _ => {}
+        }
+    }
+
+    /// Closes `surface`'s tab; the tab before it shows next, else the launcher.
+    pub fn close_surface(&mut self, surface: Surface) {
+        let Some(at) = self.right_panel.tabs.iter().position(|tab| *tab == surface) else {
+            return;
+        };
+        self.right_panel.tabs.remove(at);
+        if self.right_panel.active == Some(surface) {
+            self.right_panel.active = self
+                .right_panel
+                .tabs
+                .get(at.saturating_sub(1))
+                .or_else(|| self.right_panel.tabs.first())
+                .copied();
+        }
+        if surface == Surface::Terminal && self.ui.terminal_open {
+            self.toggle_terminal();
+        }
+        if let Some(next) = self.right_panel.active {
+            self.mount_surface(next);
+        }
+        self.refresh();
+    }
+
+    /// Shows a surface's tab.
+    pub fn activate_surface(&mut self, surface: Surface) {
+        self.right_panel.active = Some(surface);
+        self.mount_surface(surface);
+        self.refresh();
+    }
+
+    /// The tab bar's `+`: the launcher, to open another surface.
+    pub fn show_surface_launcher(&mut self) {
+        self.right_panel.active = None;
+    }
+
+    /// Fills the workspace with the pane, or gives the chat its room back.
+    pub fn toggle_right_panel_maximized(&mut self) {
+        self.right_panel.maximized = !self.right_panel.maximized;
+    }
+
+    /// `+ Add project script`: this client has no script editor yet, so it says where to add one.
+    pub fn add_project_script(&mut self) {
+        self.details_menu = None;
+        self.store.update(|state| {
+            state.push_notice(
+                t3_client_runtime::store::NoticeTone::Info,
+                "Add project scripts from the T3 Code web or desktop app.",
+            );
+        });
     }
 
     /// `Initialize Git` in a folder that is no repository.
@@ -1956,6 +2215,7 @@ impl App {
             runtime_mode,
         });
         self.remember_selection(&thread_id);
+        self.switch_composer_draft(Some(&thread_id));
         let previous = self.ui.selected_thread.replace(thread_id.clone());
         self.creating.insert(thread_id, previous);
         self.details_menu = None;
@@ -2407,6 +2667,15 @@ impl App {
         let Some(typed) = command_char(event) else {
             return false;
         };
+        // `rightPanel.toggle` (mod+alt+b) and `rightPanel.toggleMaximized` (mod+alt+e).
+        if event.mods.alt && self.overlay == Overlay::None {
+            match typed {
+                'b' => self.toggle_right_panel(),
+                'e' if self.right_panel.open => self.toggle_right_panel_maximized(),
+                _ => return false,
+            }
+            return true;
+        }
         let shift = event.mods.shift;
         let shell_keys =
             self.terminal_focused && event.mods.ctrl && !shift && self.terminal_thread().is_some();
@@ -3267,7 +3536,9 @@ pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
 /// `App::on_key_capture`: the shortcuts first, wherever focus is; the open Usage view's own
 /// before the window's.
 pub fn on_key_capture(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
-    crate::view::usage_modal::shortcut(app, event, tx.text_focused()) || app.shortcut(event)
+    crate::view::usage_modal::shortcut(app, event, tx.text_focused())
+        || crate::view::surfaces::shortcut(app, event, tx.text_focused())
+        || app.shortcut(event)
 }
 
 /// The window: sidebar, workspace, the details panel and the open overlay.

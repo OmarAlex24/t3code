@@ -132,6 +132,15 @@ fn resize_handle(palette: &Palette) -> El {
 
 /// The drawer, as tall as its top edge was dragged.
 pub fn drawer(app: &App, palette: &Palette) -> El {
+    shell(app, palette, true)
+}
+
+/// The same shell as the right split pane's Terminal surface, filling the pane.
+pub fn pane(app: &App, palette: &Palette) -> El {
+    shell(app, palette, false)
+}
+
+fn shell(app: &App, palette: &Palette, docked: bool) -> El {
     let terminal = app.vm.terminal.as_ref();
     let can_start = app
         .vm
@@ -196,32 +205,36 @@ pub fn drawer(app: &App, palette: &Palette) -> El {
             );
         }
     }
-    col()
+    let frame = col()
         .key("terminal")
         .role("region")
         .label("Terminal")
         .w_full()
-        .h(app.timeline_ui.terminal_height())
-        .fill(palette.terminal)
-        .border_sides([1.0, 0.0, 0.0, 0.0], palette.border.alpha(0.8))
-        .child(resize_handle(palette))
-        .child(head)
-        .child(
-            lines
-                .key("terminal/scroll")
-                .role("textbox")
-                .label("Terminal input")
-                .focusable(true)
-                .focus_on_press()
-                .on_key(|app: &mut App, event: &KeyEvent, _: &mut Tx| app.terminal_key(event))
-                .on_focus_change(|app: &mut App, focused: bool, _: &mut Tx| {
-                    app.terminal_focused = focused;
-                })
-                .on_layout(|app: &mut App, rect: [f32; 4]| app.terminal_resized(rect))
-                .cursor(Cursor::Text)
-                .scroll(ScrollSpec::stick_bottom())
-                .scroll_edge_fade(14.0)
-                .grow(1.0)
-                .min_h(0.0),
-        )
+        .fill(palette.terminal);
+    let frame = if docked {
+        frame
+            .h(app.timeline_ui.terminal_height())
+            .border_sides([1.0, 0.0, 0.0, 0.0], palette.border.alpha(0.8))
+            .child(resize_handle(palette))
+    } else {
+        frame.grow(1.0).min_h(0.0)
+    };
+    frame.child(head).child(
+        lines
+            .key("terminal/scroll")
+            .role("textbox")
+            .label("Terminal input")
+            .focusable(true)
+            .focus_on_press()
+            .on_key(|app: &mut App, event: &KeyEvent, _: &mut Tx| app.terminal_key(event))
+            .on_focus_change(|app: &mut App, focused: bool, _: &mut Tx| {
+                app.terminal_focused = focused;
+            })
+            .on_layout(|app: &mut App, rect: [f32; 4]| app.terminal_resized(rect))
+            .cursor(Cursor::Text)
+            .scroll(ScrollSpec::stick_bottom())
+            .scroll_edge_fade(14.0)
+            .grow(1.0)
+            .min_h(0.0),
+    )
 }

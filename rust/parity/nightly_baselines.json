@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "T3 Code Nightly web client (apps/web): w-60 settings nav, h-8 rows, gap-4 groups, h-12 settings header, lg:p-10 route modal capped at 80rem x 60rem, 16rem chat sidebar, 52pt chat topbar, 280pt inline Details card, hover-revealed AssistantMessageMeta, w-80 prompt collage of 6rem rows split by gap-px over a gap-1 bubble, h-8 shelf headers and h-9 slim rows, max-w-xl max-h-105 command palette. CSS points at a 1440x900 viewport, Nightly-format elapsed labels from a pinned clock.",
+  "source": "T3 Code Nightly web client (apps/web): w-60 settings nav, h-8 rows, gap-4 groups, h-12 settings header, lg:p-10 route modal capped at 80rem x 60rem, 16rem chat sidebar, 52pt chat topbar, 280pt inline Details card, hover-revealed AssistantMessageMeta, w-80 prompt collage of 6rem rows split by gap-px over a gap-1 bubble, h-8 shelf headers and h-9 slim rows, max-w-xl max-h-105 command palette. CSS points at a 1440x900 viewport, Nightly-format elapsed labels from a pinned clock. Dogfooding scenarios: 16rem sidebar rows px-2 with the w-80 thread hover card side=right sideOffset=4, the 540pt right panel (PREVIEW_PANEL_DEFAULT_WIDTH) with a max-w-xs h-8 launcher, LINKED_ITEMS_PREVIEW_LIMIT 8, and h-16 gap-2 composer tiles.",
   "viewport": [1440, 900],
   "appearances": ["light", "dark"],
   "scenarios": {
@@ -348,6 +348,132 @@
         "wait_for": "[data-app-modal][aria-label=\"Usage\"]",
         "selectors": {
           "usage/modal": "[data-app-modal][aria-label=\"Usage\"]"
+        }
+      }
+    },
+    "sidebar-hover-preview": {
+      "description": "Horizon row's hover card (SidebarThreadTooltip in ThreadHoverCard): side=right sideOffset=4 off the row, max-w-80, full metadata (project, machine, branch, worktree, model) and the linked PRs mini list: a native stack of three tagged stack · 3 with indented layers, eight lines, +20 more.",
+      "required_rects": ["sidebar", "header", "sidebar/hover-card", "sidebar/hover-card/title", "sidebar/hover-card/pull-requests", "sidebar/hover-card/pr/3656/stack", "sidebar/hover-card/more", "thread/t1"],
+      "absent_rects": ["surfaces"],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "header", "field": "h", "expect": 52, "tol": 4 },
+        { "key": "sidebar/hover-card", "field": "x", "expect": 252, "tol": 1 },
+        { "key": "sidebar/hover-card", "field": "w", "expect": 320, "tol": 1 },
+        { "key": "sidebar/hover-card/pr/3656/state", "field": "x", "expect": 266, "tol": 1 },
+        { "key": "sidebar/hover-card/pr/3657/state", "field": "x", "expect": 278, "tol": 1 },
+        { "key": "sidebar/hover-card/pr/3658/state", "field": "x", "expect": 290, "tol": 1 }
+      ],
+      "metric_checks": [
+        { "metric": "hover_card_overflow", "expect": 0, "tol": 0.01 },
+        { "metric": "hover_card_gap", "expect": -4, "tol": 0.5 },
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Estación pendientes reunión Horizon: acuerdos, PRs abiertos y bloqueos del equipo", "OmarAlex24/horizon-stack", "Omar's MacBook Pro", "t3/estacion-pendientes-reunion-horizon", "t3-fb741968-estacion-pendientes", "4 Neon", "#3656", "#3657", "#3658", "stack · 3", "+20 more"],
+      "required_substrings": ["feat(horizon): tablero de bloqueos"],
+      "forbidden_substrings": ["+21 more", "chain · 3"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-slot=\"sidebar\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]"
+        }
+      }
+    },
+    "surface-picker-split": {
+      "description": "The topbar's third control opens Nightly's right split pane (RightPanelTabs) 540pt beside the chat, not a full-screen Source control: a 52pt tab bar with + and the maximize, terminal and pane toggles, and RightPanelEmptyState's centred Open a surface with all nine surfaces and their single keys.",
+      "required_rects": ["sidebar", "header", "workspace", "composer", "surfaces", "surfaces/tabbar", "surfaces/add", "surfaces/maximize", "surfaces/launcher", "surfaces/launcher/title", "surfaces/launch/browser", "surfaces/launch/terminal", "surfaces/launch/files", "surfaces/launch/diff", "surfaces/launch/pull-request", "surfaces/launch/linked-items", "surfaces/launch/device", "surfaces/launch/subagents", "surfaces/launch/side-chat"],
+      "absent_rects": ["panel", "git"],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "header", "field": "h", "expect": 52, "tol": 4 },
+        { "key": "surfaces", "field": "x", "expect": 900, "tol": 1 },
+        { "key": "surfaces", "field": "w", "expect": 540, "tol": 1 },
+        { "key": "surfaces/tabbar", "field": "h", "expect": 52, "tol": 1 },
+        { "key": "workspace", "field": "w", "expect": 644, "tol": 1 },
+        { "key": "surfaces/launch/browser", "field": "h", "expect": 32, "tol": 1 },
+        { "key": "surfaces/launch/browser", "field": "w", "expect": 320, "tol": 1 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Open a surface", "Browser", "Terminal", "Files", "Diff", "Pull request", "Linked items", "Device", "Subagents", "Side chat", "B", "T", "F", "D", "P", "L", "M", "A", "S"],
+      "required_substrings": [],
+      "forbidden_substrings": ["Source control"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]"
+        }
+      }
+    },
+    "chat-details-linked-prs": {
+      "description": "Horizon's inline Details card: + Add project script for a project without scripts, the current linked PR (#3658, the stack's top) wrapped under the branch with its passing checks, Show 27 more, and the Lineage heading with its panel button over Previous agents 3 while nothing runs.",
+      "required_rects": ["sidebar", "header", "composer", "thread-details", "thread-details/scripts/add", "thread-details/branch", "thread-details/pr/3658", "thread-details/pr/3658/meta", "thread-details/pr-more", "thread-details/lineage-heading", "thread-details/lineage-panel", "thread-details/lineage", "thread-details/changes"],
+      "absent_rects": ["thread-details/scripts", "thread-details/pr-list", "thread-details/lineage-failed"],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "header", "field": "h", "expect": 52, "tol": 4 },
+        { "key": "thread-details", "field": "w", "expect": 280, "tol": 1 },
+        { "key": "thread-details/scripts/add", "field": "h", "expect": 32, "tol": 1 },
+        { "key": "thread-details/pr/3658", "field": "y", "expect": 219, "tol": 2 },
+        { "key": "thread-details/pr-more", "field": "h", "expect": 32, "tol": 1 },
+        { "key": "thread-details/lineage-heading", "field": "h", "expect": 32, "tol": 1 }
+      ],
+      "metric_checks": [
+        { "metric": "details_card_width", "expect": 280, "tol": 4 },
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Add project script", "#3658", "Show 27 more", "Lineage", "Previous agents", "3", "feat(horizon): tablero de bloqueos del equipo", "Changes", "+214", "-37"],
+      "required_substrings": [],
+      "forbidden_substrings": ["Actions", "running", "Show 28 more"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]"
+        }
+      }
+    },
+    "composer-multi-attachments": {
+      "description": "Six pasted images in the composer: 64pt tiles 8pt apart in ComposerAttachmentMediaRow's flex-wrap row, the first 16pt into the strip (never clipped), each with its corner ×, and six inline image chips after the typed words.",
+      "required_rects": ["sidebar", "header", "composer", "composer/attachments", "composer/editor", "composer/attachment/1", "composer/attachment/2", "composer/attachment/3", "composer/attachment/4", "composer/attachment/5", "composer/attachment/6", "composer/attachment/1/remove", "composer/attachment/2/remove", "composer/attachment/3/remove", "composer/attachment/4/remove", "composer/attachment/5/remove", "composer/attachment/6/remove"],
+      "absent_rects": ["composer/attachment/7"],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "header", "field": "h", "expect": 52, "tol": 4 },
+        { "key": "composer/attachments", "field": "h", "expect": 80, "tol": 1 },
+        { "key": "composer/attachment/1", "field": "x", "expect": 397, "tol": 1 },
+        { "key": "composer/attachment/1", "field": "w", "expect": 64, "tol": 0.5 },
+        { "key": "composer/attachment/2", "field": "x", "expect": 469, "tol": 1 },
+        { "key": "composer/attachment/6", "field": "x", "expect": 757, "tol": 1 },
+        { "key": "composer/attachment/6", "field": "y", "expect": 704, "tol": 1 }
+      ],
+      "metric_checks": [
+        { "metric": "attachment_strip_left_gap", "expect": 16, "tol": 0.5 },
+        { "metric": "attachment_thumbnails", "expect": 6, "tol": 0 },
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": [],
+      "required_substrings": ["Compara estas capturas con Nightly"],
+      "forbidden_substrings": ["ref=image_", "t3-context://"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]"
         }
       }
     }

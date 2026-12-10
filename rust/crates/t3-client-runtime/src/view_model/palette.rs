@@ -673,7 +673,7 @@ fn threads(
     let mut threads: Vec<_> = store
         .threads()
         .iter()
-        .filter(|thread| thread.deleted_at.is_none() && !super::is_subagent(thread))
+        .filter(|thread| thread.deleted_at.is_none() && super::is_listed_lineage(thread))
         .collect();
     // The row's age is when it was last written in (`latestUserMessageAt ?? updatedAt`); the
     // order also counts later activity, which is what this client knows of recent use.

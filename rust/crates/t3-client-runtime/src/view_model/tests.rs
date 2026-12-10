@@ -50,7 +50,7 @@ fn store() -> ClientStore {
                 "child",
                 "p1",
                 "Subagent",
-                &json!({ "lineage": { "parentThreadId": "busy", "rootThreadId": "busy" } }),
+                &json!({ "lineage": { "parentThreadId": "busy", "relationshipToParent": "subagent", "rootThreadId": "busy" } }),
             ),
         ],
     ))));
@@ -750,26 +750,73 @@ fn every_shelf_open() -> UiState {
 }
 
 #[test]
-fn a_settled_at_settles_unless_the_user_keeps_the_thread_active() {
+fn only_a_settled_override_settles_as_the_web_list_reads_it() {
     let store = store_of(&json!([
         { "id": "override", "settledOverride": "settled", "settledAt": "2026-12-06T10:00:00.000Z" },
+        { "id": "late", "settledOverride": "settled", "settledAt": "2026-12-06T13:00:00.000Z" },
         { "id": "dated", "settledAt": "2026-12-06T11:00:00.000Z" },
         { "id": "kept", "settledOverride": "active", "settledAt": "2026-12-06T12:00:00.000Z" },
         { "id": "fresh" },
     ]));
     let sidebar = AppViewModel::derive(&store, &every_shelf_open(), NOW).sidebar;
-    let [inbox, _, _, settled] = ids_in(&sidebar);
-    assert_eq!(
-        settled,
-        ["dated", "override"],
-        "a settledAt with no override settles too, newest settle first"
-    );
+    let [mut inbox, _, _, settled] = ids_in(&sidebar);
+    assert_eq!(settled, ["late", "override"], "newest settle first");
+    inbox.sort_unstable();
     assert_eq!(
         inbox,
-        ["fresh", "kept"],
-        "an `active` override keeps it out"
+        ["dated", "fresh", "kept"],
+        "a settledAt without the override, or an `active` one, stays in the inbox"
     );
     assert_eq!(sidebar.settled_count, 2);
+}
+
+/// The dogfooded `Settled 521` against Nightly's `639` on one server: forks were dropped with
+/// subagents. `isListedThreadLineage` hides subagents, side chats and workflow steps only.
+#[test]
+fn forks_list_and_count_while_subagents_side_chats_and_workflow_steps_never_do() {
+    let settled = |lineage: serde_json::Value| json!({ "settledOverride": "settled", "settledAt": "2026-12-06T10:00:00.000Z", "lineage": lineage });
+    let mut specs = vec![];
+    for (id, lineage) in [
+        (
+            "root",
+            json!({ "parentThreadId": null, "relationshipToParent": null, "rootThreadId": "root" }),
+        ),
+        (
+            "fork",
+            json!({ "parentThreadId": "root", "relationshipToParent": "fork", "rootThreadId": "root" }),
+        ),
+        (
+            "child",
+            json!({ "parentThreadId": "root", "relationshipToParent": "subagent", "rootThreadId": "root" }),
+        ),
+        (
+            "aside",
+            json!({ "parentThreadId": "root", "relationshipToParent": null, "rootThreadId": "root", "sideChat": true }),
+        ),
+        (
+            "step",
+            json!({ "parentThreadId": null, "relationshipToParent": null, "rootThreadId": "step", "workflowStep": true }),
+        ),
+    ] {
+        let mut spec = settled(lineage);
+        spec["id"] = json!(id);
+        specs.push(spec);
+    }
+    specs.push(json!({
+        "id": "open-fork",
+        "lineage": { "parentThreadId": "root", "relationshipToParent": "fork", "rootThreadId": "root" },
+    }));
+    let store = store_of(&serde_json::Value::Array(specs));
+    let sidebar = AppViewModel::derive(&store, &every_shelf_open(), NOW).sidebar;
+    let [inbox, _, _, mut settled] = ids_in(&sidebar);
+    settled.sort_unstable();
+    assert_eq!(settled, ["fork", "root"]);
+    assert_eq!(sidebar.settled_count, 2);
+    assert_eq!(
+        inbox,
+        ["open-fork"],
+        "an unsettled fork is a thread of its own"
+    );
 }
 
 #[test]
@@ -1065,6 +1112,54 @@ fn pr_snapshot(state: &str, draft: bool, head: &str, base: &str) -> serde_json::
     json!({ "state": state, "isDraft": draft, "headBranch": head, "baseBranch": base })
 }
 
+/// `pullRequestListLines` and `ThreadDetailsThreadPrRows`: chains newest-updated first, a chain
+/// of several tagged on its first line with its layers indented, and the details card leading
+/// with the open chain's top before the rest.
+#[test]
+fn linked_pull_requests_list_by_chain_and_the_details_lead_with_the_open_top() {
+    use super::pull_requests::{ChainKind, LineStack, details_lines, list_lines};
+    let at = |link: serde_json::Value, linked: &str| {
+        let mut link = link;
+        link["linkedAt"] = json!(linked);
+        link["snapshot"]["updatedAt"] = json!(linked);
+        link
+    };
+    let stack =
+        json!({ "id": "s1", "layers": [{ "number": 10 }, { "number": 11 }, { "number": 12 }] });
+    let open = |head: &str, base: &str| pr_snapshot("open", false, head, base);
+    let store = store_of(&json!([{ "id": "t", "pullRequests": [
+        at(pr_link(5, &pr_snapshot("merged", false, "old", "main"), &serde_json::Value::Null),
+           "2026-12-06T10:00:00.000Z"),
+        // Listed out of the forge's order: the stack's layers still read base first.
+        at(pr_link(12, &open("c", "b"), &stack), "2026-12-07T12:00:00.000Z"),
+        at(pr_link(10, &open("a", "main"), &stack), "2026-12-07T12:00:00.000Z"),
+        at(pr_link(11, &open("b", "a"), &stack), "2026-12-07T12:00:00.000Z"),
+    ] }]));
+    let thread = store.thread("t").expect("the thread");
+    let lines = list_lines(thread);
+    let read: Vec<(u64, usize, Option<LineStack>)> = lines
+        .iter()
+        .map(|line| (line.number, line.depth, line.stack))
+        .collect();
+    let tag = Some(LineStack {
+        kind: ChainKind::Native,
+        size: 3,
+    });
+    assert_eq!(
+        read,
+        [(10, 0, tag), (11, 1, None), (12, 2, None), (5, 0, None)]
+    );
+    let details: Vec<u64> = details_lines(thread)
+        .iter()
+        .map(|line| line.number)
+        .collect();
+    assert_eq!(
+        details,
+        [12, 10, 11, 5],
+        "the open stack's top, then the rest in list order"
+    );
+}
+
 #[test]
 fn several_linked_pull_requests_read_as_plus_n_or_one_stack() {
     let null = serde_json::Value::Null;
@@ -1326,7 +1421,11 @@ fn previous_agents_come_from_the_projection_when_the_shell_omits_idle_children()
     };
     let model = AppViewModel::derive(&store, &ui, NOW);
     let agents = &model.inspector.as_ref().expect("the details card").agents;
-    assert_eq!(agents.len(), 21, "20 children and the remote task");
+    assert_eq!(
+        agents.len(),
+        22,
+        "the shell's own subagent, 20 projected children and the remote task"
+    );
     assert!(
         agents.iter().all(|agent| !agent.is_active()),
         "all previous"

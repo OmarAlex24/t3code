@@ -712,6 +712,14 @@ impl ComposerMentionState {
     pub fn take_answer(&mut self) -> bool {
         self.search.take_fresh()
     }
+
+    /// Forgets the open, dismissed and highlighted trigger when another thread's draft takes
+    /// the composer; the workspace search stays.
+    pub(crate) fn close_for_switch(&mut self) {
+        self.opened = None;
+        self.dismissed = None;
+        self.highlighted = None;
+    }
 }
 
 /// The text a pick leaves in the draft for a path: `@path `, quoted when it has spaces.

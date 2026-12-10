@@ -79,6 +79,8 @@ pub struct SidebarInteractionState {
     pub resizing: bool,
     /// The card under the pointer, whose hover controls take its status slot's place in the line.
     pub hovered: Option<String>,
+    /// The row whose hover card shows (`ThreadHoverCardTrigger`).
+    pub preview: Option<String>,
 }
 
 impl Default for SidebarInteractionState {
@@ -91,6 +93,7 @@ impl Default for SidebarInteractionState {
             sidebar_width: metrics::SIDEBAR_WIDTH,
             resizing: false,
             hovered: None,
+            preview: None,
         }
     }
 }
@@ -100,6 +103,24 @@ impl SidebarInteractionState {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.menu.is_some() || self.confirm.is_some() || self.renaming.is_some()
+    }
+
+    /// Whether a row's hover card may show: not over an open menu, a rename or a drag.
+    fn can_preview(&self) -> bool {
+        !self.is_active() && !self.resizing
+    }
+
+    /// The pointer reached `thread_id`'s row: an open hover card moves to it at once (the glide)
+    /// rather than closing and waiting out the open delay again.
+    fn hover_row(&mut self, thread_id: &str) {
+        if self
+            .preview
+            .as_deref()
+            .is_some_and(|open| open != thread_id)
+            && self.can_preview()
+        {
+            self.preview = Some(thread_id.to_owned());
+        }
     }
 }
 
@@ -605,13 +626,16 @@ fn search(palette: &Palette) -> El {
         .center_y()
         .child(open_palette)
         .child(
+            // Nightly's project scope trigger (`Projects`, a folder glyph); its Add project entry
+            // is the one this client has, so the trigger opens it.
             sidebar_button(
                 "sidebar/add-project",
-                "Add project",
-                &icons::FOLDER_PLUS,
+                "Projects",
+                &icons::FOLDER,
                 CONTROL_SIZE,
                 palette,
             )
+            .help("Projects")
             .on_press(|app: &mut App| app.toggle_overlay(Overlay::AddProject)),
         )
         .child(
@@ -622,6 +646,7 @@ fn search(palette: &Palette) -> El {
                 CONTROL_SIZE,
                 palette,
             )
+            .help(format!("New thread ({})", crate::view::mod_key("N")))
             .on_press(App::new_thread),
         )
 }
@@ -885,7 +910,10 @@ pub(crate) fn machine_icon(kind: Option<EnvironmentMachineKind>) -> &'static Ico
 
 /// A pull request state's glyph and tone (`PULL_REQUEST_STATE_PRESENTATION`): emerald open,
 /// zinc draft, red closed, violet merged; muted until a snapshot says.
-fn pull_request_tone(state: Option<PullRequestState>, palette: &Palette) -> (&'static Icon, Color) {
+pub(crate) fn pull_request_tone(
+    state: Option<PullRequestState>,
+    palette: &Palette,
+) -> (&'static Icon, Color) {
     let dark = palette.dark;
     match state {
         Some(PullRequestState::Open) => (
@@ -1077,7 +1105,10 @@ fn row_surface(item: &SidebarRow, state: &RowState<'_>, content: El, palette: &P
             .w_full()
             .radius(RADIUS)
             .hover_group()
-            .on_press(move |app: &mut App| app.select_thread(&thread_id))
+            .on_press(move |app: &mut App| {
+                app.sidebar_ui.preview = None;
+                app.select_thread(&thread_id);
+            })
             .on_double_press(move |app: &mut App| app.start_rename(&rename_id, &rename_title))
             .on_secondary_press_local(move |app: &mut App, point, _: &mut Tx| {
                 app.open_thread_menu(&menu_id, Some((point.x, point.y)));
@@ -1145,6 +1176,9 @@ fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> 
     let hover_id = item.thread_id.clone();
     let surface = row_surface(item, &state, card, palette).on_hover_change(
         move |app: &mut App, inside: bool, _: &mut Tx| {
+            if inside {
+                app.sidebar_ui.hover_row(&hover_id);
+            }
             let hovered = &mut app.sidebar_ui.hovered;
             if inside {
                 *hovered = Some(hover_id.clone());
@@ -1154,13 +1188,14 @@ fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> 
         },
     );
     // `py-0.5` around each card, inside the list's 1-point gap.
-    glide(
+    glide(hover_card_trigger(
         el().w_full()
             .pl(INSET)
             .pr(INSET - EDGE)
             .py(2.0)
             .child(surface),
-    )
+        &item.thread_id,
+    ))
 }
 
 /// A one-line row (`SidebarThreadRow`'s `slim` variant) on the Snoozed and Settled shelves: the
@@ -1228,12 +1263,18 @@ fn slim_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El
         slot = slot.child(slim_action(item, shelf, palette));
     }
     line = line.child(slot);
-    glide(
-        el().w_full()
-            .pl(INSET)
-            .pr(INSET - EDGE)
-            .child(row_surface(item, &state, line, palette)),
-    )
+    let hover_id = item.thread_id.clone();
+    let surface = row_surface(item, &state, line, palette).on_hover_change(
+        move |app: &mut App, inside: bool, _: &mut Tx| {
+            if inside {
+                app.sidebar_ui.hover_row(&hover_id);
+            }
+        },
+    );
+    glide(hover_card_trigger(
+        el().w_full().pl(INSET).pr(INSET - EDGE).child(surface),
+        &item.thread_id,
+    ))
 }
 
 /// The slim row's hover control over its slot: Wake on the Snoozed shelf, Un-settle on Settled.
@@ -1262,6 +1303,290 @@ fn slim_action(item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
             Curve::tween(0.15, Easing::EASE_IN_OUT),
         )
         .child(control)
+}
+
+/// `SharedTooltip`'s open delay: a row's hover card shows once the pointer rests on it.
+const HOVER_CARD_OPEN: std::time::Duration = std::time::Duration::from_millis(600);
+/// How long the pointer may be between rows before the card closes, so a move to the next row
+/// glides the open card there instead.
+const HOVER_CARD_LEAVE: std::time::Duration = std::time::Duration::from_millis(120);
+/// `HOVER_CARD_CLASS_NAME`'s `max-w-80`.
+const HOVER_CARD_WIDTH: f32 = 320.0;
+/// `LINKED_ITEMS_PREVIEW_LIMIT`: the pull requests the card lists before `+N more`.
+const HOVER_CARD_PULL_REQUESTS: usize = 8;
+/// The card's `text-xs`, and its title's `leading-tight` medium.
+const CARD_TEXT: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const CARD_TITLE: TextStyle = TextStyle::new(12.0, 500.0).lh(15.0);
+/// `text-3xs`: a chain's `stack · N` tag.
+const CARD_TAG: TextStyle = TextStyle::new(10.0, 400.0).lh(12.0);
+
+/// A list entry whose resting pointer opens its thread's hover card (`ThreadHoverCardTrigger`).
+fn hover_card_trigger(entry: El, thread_id: &str) -> El {
+    let thread_id = thread_id.to_owned();
+    entry
+        .on_hover_change(move |app: &mut App, inside: bool, tx: &mut Tx| {
+            tx.local_only();
+            let ui = &mut app.sidebar_ui;
+            if inside {
+                if ui.can_preview() {
+                    ui.preview = Some(thread_id.clone());
+                }
+            } else if ui.preview.as_deref() == Some(thread_id.as_str()) {
+                ui.preview = None;
+            }
+        })
+        .hover_delays(HOVER_CARD_OPEN, HOVER_CARD_LEAVE)
+}
+
+/// One `icon  words` line of the card (`grid gap-1.5`, the words at 75%).
+fn card_line(glyph_el: El, words: El) -> El {
+    row()
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .center_y()
+        .child(glyph_el)
+        .child(words)
+}
+
+fn card_words(words: String, palette: &Palette) -> El {
+    text(words)
+        .font(CARD_TEXT)
+        .color(palette.foreground.alpha(0.75))
+        .truncate()
+        .shrink()
+        .min_w(0.0)
+}
+
+/// `formatWorktreePathForDisplay`: the worktree folder's own name.
+fn worktree_name(path: &str) -> String {
+    let trimmed = path.trim().replace('\\', "/");
+    let trimmed = trimmed.trim_end_matches('/');
+    trimmed
+        .rsplit('/')
+        .next()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(trimmed)
+        .to_owned()
+}
+
+/// One pull request of the card's footer (`LinkedPullRequestMiniListItem`).
+fn card_pull_request(
+    line: &t3_client_runtime::view_model::pull_requests::PullRequestLine,
+    palette: &Palette,
+) -> El {
+    let (state_icon, tone) = pull_request_tone(line.state, palette);
+    let mut item = row()
+        .key(format!("sidebar/hover-card/pr/{}", line.number))
+        .w_full()
+        .min_w(0.0)
+        .pl(f32::from(u8::try_from(line.depth.min(3)).unwrap_or(3)) * 12.0)
+        .gap(8.0)
+        .center_y()
+        .child(
+            glyph(state_icon, 12.0, tone)
+                .key(format!("sidebar/hover-card/pr/{}/state", line.number)),
+        )
+        .child(
+            text(format!("#{}", line.number))
+                .font(CARD_TEXT.mono())
+                .color(palette.muted)
+                .font_features([(*b"tnum", 1)]),
+        )
+        .child(card_words(line.title.clone(), palette).grow(1.0));
+    if let Some(stack) = line.stack {
+        let kind = match stack.kind {
+            t3_client_runtime::view_model::pull_requests::ChainKind::Native => "stack",
+            t3_client_runtime::view_model::pull_requests::ChainKind::Derived => "chain",
+        };
+        item = item.child(
+            text(format!("{kind} · {}", stack.size))
+                .key(format!("sidebar/hover-card/pr/{}/stack", line.number))
+                .font(CARD_TAG)
+                .color(palette.muted)
+                .pl(4.0),
+        );
+    }
+    item
+}
+
+/// The card's footer (`ThreadPullRequestsMiniList`): the first eight linked pull requests under a
+/// hairline, chains tagged, then `+N more`.
+fn card_pull_requests(
+    lines: &[t3_client_runtime::view_model::pull_requests::PullRequestLine],
+    palette: &Palette,
+) -> Option<El> {
+    if lines.is_empty() {
+        return None;
+    }
+    let hidden = lines.len().saturating_sub(HOVER_CARD_PULL_REQUESTS);
+    let mut list = col()
+        .key("sidebar/hover-card/pull-requests")
+        .w_full()
+        .min_w(0.0)
+        .pt(8.0)
+        .pl(2.0)
+        .gap(4.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], palette.border.alpha(0.6))
+        .children(
+            lines
+                .iter()
+                .take(HOVER_CARD_PULL_REQUESTS)
+                .map(|line| card_pull_request(line, palette)),
+        );
+    if hidden > 0 {
+        list = list.child(
+            text(format!("+{hidden} more"))
+                .key("sidebar/hover-card/more")
+                .font(CARD_TEXT)
+                .color(palette.muted)
+                .px(4.0)
+                .pt(4.0),
+        );
+    }
+    Some(list)
+}
+
+/// What the card reads off the thread's shell that the row does not carry.
+struct CardFacts {
+    branch: Option<String>,
+    worktree: Option<String>,
+    model: Option<String>,
+    pull_requests: Vec<t3_client_runtime::view_model::pull_requests::PullRequestLine>,
+}
+
+fn card_facts(app: &App, thread_id: &str) -> Option<CardFacts> {
+    use t3_contracts::base::WireString as _;
+    let providers = &app.vm.settings.providers;
+    app.store.read(|state| {
+        let thread = state.thread_or_archived(thread_id)?;
+        let model = t3_client_runtime::commands::ModelSelection::from_wire(&thread.model_selection)
+            .map(|selection| {
+                providers
+                    .iter()
+                    .find(|provider| provider.instance_id == selection.instance_id)
+                    .and_then(|provider| {
+                        let model = provider
+                            .models
+                            .iter()
+                            .find(|model| model.slug == selection.model)?;
+                        Some(crate::view::model_picker::trigger_name(provider, model))
+                    })
+                    .unwrap_or(selection.model)
+            });
+        Some(CardFacts {
+            branch: thread
+                .branch
+                .as_ref()
+                .map(|branch| branch.as_str().to_owned()),
+            worktree: thread
+                .worktree_path
+                .as_ref()
+                .map(|path| worktree_name(path.as_str())),
+            model,
+            pull_requests: t3_client_runtime::view_model::pull_requests::list_lines(thread),
+        })
+    })
+}
+
+/// `SidebarThreadTooltip` in `ThreadHoverCard`: the full title, the project, the machine, the
+/// branch, the worktree and the model, then the linked pull requests (the first eight, chains
+/// tagged, `+N more`), floating `sideOffset` 4 right of the row. It glides from row to row: its
+/// anchor slides on a 150 ms spring to each row the pointer reaches while it is open, and rests
+/// (no frames) once there.
+pub fn hover_card(app: &App, row_rect: [f32; 4], palette: &Palette) -> Option<[El; 2]> {
+    let thread_id = app.sidebar_ui.preview.as_deref()?;
+    if !app.sidebar_ui.can_preview() {
+        return None;
+    }
+    let (item, _) = find_row(&app.vm.sidebar, thread_id)?;
+    let facts = card_facts(app, thread_id)?;
+    let icon_ink = palette.muted;
+    let project = match (item.workspace_root.as_deref(), app.favicons.as_deref()) {
+        (Some(root), Some(cache)) => {
+            crate::favicons::project_icon(cache, root, &item.badge, 12.0, palette)
+        }
+        _ => crate::favicons::no_project_icon(12.0, palette),
+    };
+    let mut lines = col()
+        .key("sidebar/hover-card/lines")
+        .w_full()
+        .min_w(0.0)
+        .pl(2.0)
+        .gap(6.0)
+        .child(card_line(
+            project,
+            card_words(item.repo_slug.clone(), palette),
+        ))
+        .child(card_line(
+            glyph(machine_icon(item.environment_machine), 12.0, icon_ink),
+            card_words(item.environment_label.clone(), palette),
+        ));
+    if let Some(branch) = facts.branch {
+        lines = lines.child(card_line(
+            glyph(&icons::GIT_BRANCH, 12.0, icon_ink),
+            card_words(branch, palette).elide_middle(),
+        ));
+    }
+    if let Some(worktree) = facts.worktree {
+        lines = lines.child(card_line(
+            glyph(&icons::FOLDER_GIT_2, 12.0, icon_ink),
+            card_words(worktree, palette).elide_middle(),
+        ));
+    }
+    let provider = item.provider_instance.as_deref().and_then(|instance| {
+        app.vm
+            .settings
+            .providers
+            .iter()
+            .find(|provider| provider.instance_id == instance)
+    });
+    if let (Some(provider), Some(model)) = (provider, facts.model) {
+        lines = lines.child(card_line(
+            el().opacity(0.6)
+                .child(provider_mark(provider, 12.0, palette)),
+            card_words(model, palette),
+        ));
+    }
+    let mut card = col()
+        .key("sidebar/hover-card")
+        .role("tooltip")
+        .label(item.title.clone())
+        .max_w(HOVER_CARD_WIDTH)
+        .px(12.0)
+        .py(12.0)
+        .gap(8.0)
+        .radius(metrics::RADIUS_MD)
+        .fill(palette.popover.alpha(0.836))
+        .backdrop_blur(12.0)
+        .border(1.0, palette.wash(0.1))
+        .shadow(12.0, 24.0, Color::BLACK.alpha(0.25))
+        .child(
+            text(item.title.clone())
+                .key("sidebar/hover-card/title")
+                .font(CARD_TITLE)
+                .color(palette.foreground)
+                .truncate()
+                .min_w(0.0),
+        )
+        .child(lines);
+    if let Some(list) = card_pull_requests(&facts.pull_requests, palette) {
+        card = card.child(list);
+    }
+    let anchor = crate::motion::cut(
+        el().key("sidebar/hover-anchor")
+            .absolute(row_rect[0] + row_rect[2] - 1.0, row_rect[1])
+            .size(1.0, row_rect[3].max(1.0))
+            .motion(crate::motion::SPRING)
+            .a11y_hidden(),
+    );
+    let card = crate::motion::popover_surface(
+        card.anchored("sidebar/hover-anchor", Side::Right, Align::Start, 4.0),
+        Side::Right,
+        Align::Start,
+    );
+    Some([anchor, card])
 }
 
 /// A list entry's motion: it glides to a new place on the web's 150 ms `transition` curve when
@@ -1778,32 +2103,7 @@ fn back_button(palette: &Palette) -> El {
 /// wears a status dot only while the window is not live. On a utility page (a panel in the
 /// workspace's place) the entries give way to Back.
 fn footer(app: &App, palette: &Palette) -> El {
-    let trouble = match &app.vm.connection {
-        ConnectionStatus::Live => None,
-        ConnectionStatus::Offline(_) => Some((palette.error, "offline")),
-        _ => Some((palette.warning, "reconnecting")),
-    };
-    let mut refresh = utility_button(
-        "sidebar/refresh",
-        &match trouble {
-            Some((_, state)) => format!("Refresh connection ({state})"),
-            None => "Refresh connection".to_owned(),
-        },
-        &icons::REFRESH,
-        false,
-        palette,
-    )
-    .help("Refresh connection")
-    .on_press(App::reconnect);
-    if let Some((ink, _)) = trouble {
-        refresh = refresh.child(
-            el().key("sidebar/refresh/status")
-                .pin(None, Some(7.0), Some(7.0), None)
-                .size(6.0, 6.0)
-                .radius(3.0)
-                .fill(ink),
-        );
-    }
+    let update = update_control(app, palette);
     let device = &app.settings_ui.device;
     let footer = row()
         .key("sidebar/footer")
@@ -1814,7 +2114,7 @@ fn footer(app: &App, palette: &Palette) -> El {
         .gap(4.0)
         .center_y();
     if app.panel.is_some() {
-        return footer.child(back_button(palette)).child(refresh);
+        return footer.child(back_button(palette)).child(update);
     }
     let mut footer = footer.child(
         utility_button(
@@ -1862,7 +2162,49 @@ fn footer(app: &App, palette: &Palette) -> El {
             .on_press(|app: &mut App| app.open_overlay(Overlay::Usage)),
         );
     }
-    footer.child(row().grow(1.0).h(1.0)).child(refresh)
+    footer.child(row().grow(1.0).h(1.0)).child(update)
+}
+
+/// `SidebarUpdatePill` at the footer's end: `Update everything` (`CircleArrowUp`) while a
+/// provider CLI can update in one step, else `Check for updates` (`RefreshCw`), which checks the
+/// providers again.
+fn update_control(app: &App, palette: &Palette) -> El {
+    let candidates =
+        t3_client_runtime::provider_settings::update_candidates(&app.vm.settings.providers);
+    if candidates.is_empty() {
+        return utility_button(
+            "sidebar/update",
+            "Check for updates",
+            &icons::REFRESH,
+            false,
+            palette,
+        )
+        .radius(16.0)
+        .help("Check for updates")
+        .on_press(App::refresh_providers);
+    }
+    let names = candidates
+        .iter()
+        .map(|(driver, _)| {
+            t3_client_runtime::provider_settings::provider_driver(driver)
+                .map_or(driver.as_str(), |known| known.label)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    utility_button(
+        "sidebar/update",
+        "Update everything",
+        &icons::CIRCLE_ARROW_UP,
+        false,
+        palette,
+    )
+    .radius(16.0)
+    .help(format!("Update {names}"))
+    .on_press(move |app: &mut App| {
+        app.send(UiCommand::UpdateProviders {
+            targets: candidates.clone(),
+        });
+    })
 }
 
 /// The list's empty state: one quiet centred line, and the way to a first project.
@@ -1980,13 +2322,21 @@ fn thread_list(app: &App, palette: &Palette) -> El {
             list = list.child(thread_row(app, item, Shelf::Settled, palette));
         }
     }
-    list.scroll(ScrollSpec::default())
-        // `virtualized-scroll-fade`: rows fade under the search bar and above the footer while
-        // more hide there, so none is cut off at a hard edge.
-        .scroll_fade(ScrollFade::strength(LIST_FADE).linear())
-        .scroll_margin(LIST_FADE)
-        .grow(1.0)
-        .min_h(0.0)
+    list.on_hover_change(|app: &mut App, inside: bool, tx: &mut Tx| {
+        // A card that glided onto a row the pointer left before resting on it closes here.
+        if !inside {
+            tx.local_only();
+            app.sidebar_ui.preview = None;
+        }
+    })
+    .hover_delays(std::time::Duration::ZERO, HOVER_CARD_LEAVE)
+    .scroll(ScrollSpec::default())
+    // `virtualized-scroll-fade`: rows fade under the search bar and above the footer while
+    // more hide there, so none is cut off at a hard edge.
+    .scroll_fade(ScrollFade::strength(LIST_FADE).linear())
+    .scroll_margin(LIST_FADE)
+    .grow(1.0)
+    .min_h(0.0)
 }
 
 /// The sidebar column: the wordmark, search, the thread list and the footer.

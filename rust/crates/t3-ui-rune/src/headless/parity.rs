@@ -42,7 +42,9 @@ use crate::view::settings::SettingsSection;
 use crate::view::usage_modal::{self, UsageAction, UsageMetric};
 
 /// The clock every scenario reads: 2026-12-08T10:00:00Z.
-const NOW: i64 = 1_796_724_000_000;
+pub const NOW: i64 = 1_796_724_000_000;
+/// The Horizon thread every dogfooding scenario opens.
+pub const HORIZON: &str = THREAD;
 /// The window every scenario renders in, in points.
 const SIZE: (u32, u32) = (1440, 900);
 /// The chat scenarios' thread.
@@ -349,6 +351,184 @@ fn with(mut value: Value, fields: &Value) -> Value {
     value
 }
 
+/// The scenarios Omar's dogfooding on Nightly caught: his Horizon thread, its 28 linked pull
+/// requests (one native stack of three), three previous agents and a worktree.
+fn is_dogfood(scenario: UiParityScenarioId) -> bool {
+    matches!(
+        scenario,
+        UiParityScenarioId::SidebarHoverPreview
+            | UiParityScenarioId::SurfacePickerSplit
+            | UiParityScenarioId::ChatDetailsLinkedPrs
+            | UiParityScenarioId::ComposerMultiAttachments
+    )
+}
+
+/// The Horizon thread's title.
+pub const HORIZON_TITLE: &str =
+    "Estación pendientes reunión Horizon: acuerdos, PRs abiertos y bloqueos del equipo";
+/// The Horizon thread's branch.
+pub const HORIZON_BRANCH: &str = "t3/estacion-pendientes-reunion-horizon";
+/// The Horizon thread's worktree.
+pub const HORIZON_WORKTREE: &str =
+    "/Users/omar/.t3/worktrees/horizon-stack/t3-fb741968-estacion-pendientes";
+/// The pull request the Horizon thread's details card leads with: its native stack's top.
+pub const HORIZON_CURRENT_PR: u64 = 3658;
+/// How many pull requests the Horizon thread links.
+pub const HORIZON_PR_COUNT: u64 = 28;
+
+/// The Horizon thread's linked pull requests: a native stack (#3656 ← #3657 ← #3658, linked
+/// last) and 25 single ones, older the further down.
+fn horizon_pull_requests() -> Value {
+    let link = |number: u64, title: &str, state: &str, head: &str, base: &str, at: &str| {
+        json!({
+            "host": "github.com", "repository": "OmarAlex24/horizon-stack", "number": number,
+            "url": format!("https://github.com/OmarAlex24/horizon-stack/pull/{number}"),
+            "source": "created", "linkedAt": at, "stack": null,
+            "snapshot": { "state": state, "title": title, "isDraft": false,
+                          "headBranch": head, "baseBranch": base, "updatedAt": at,
+                          "syncedAt": at, "checksState": "passing" },
+        })
+    };
+    let layers = json!({ "id": "horizon-stack", "layers": [
+        { "number": 3656, "headBranch": "t3/horizon-pendientes-1", "state": "open" },
+        { "number": 3657, "headBranch": "t3/horizon-pendientes-2", "state": "open" },
+        { "number": 3658, "headBranch": "t3/horizon-pendientes-3", "state": "open" },
+    ] });
+    let mut links = Vec::new();
+    for (number, title, head, base) in [
+        (
+            3656,
+            "feat(horizon): modelo de pendientes por reunión",
+            "t3/horizon-pendientes-1",
+            "main",
+        ),
+        (
+            3657,
+            "feat(horizon): sincronizar acuerdos con Linear",
+            "t3/horizon-pendientes-2",
+            "t3/horizon-pendientes-1",
+        ),
+        (
+            3658,
+            "feat(horizon): tablero de bloqueos del equipo",
+            "t3/horizon-pendientes-3",
+            "t3/horizon-pendientes-2",
+        ),
+    ] {
+        let mut stacked = link(
+            number,
+            title,
+            "open",
+            head,
+            base,
+            "2026-12-08T09:40:00.000Z",
+        );
+        stacked["stack"] = layers.clone();
+        links.push(stacked);
+    }
+    for ((index, number), area) in (0_u64..25)
+        .zip((3606_u64..=3630).rev())
+        .zip(["api", "web", "infra", "datos", "docs"].into_iter().cycle())
+    {
+        let state = match index % 5 {
+            0 | 3 => "merged",
+            4 => "closed",
+            _ => "open",
+        };
+        let at = format!(
+            "2026-12-0{}T{:02}:00:00.000Z",
+            7 - index / 24,
+            23 - index % 24
+        );
+        links.push(link(
+            number,
+            &format!("fix({area}): pendiente {} de la reunión Horizon", index + 1),
+            state,
+            &format!("t3/horizon-fix-{number}"),
+            "main",
+            &at,
+        ));
+    }
+    Value::Array(links)
+}
+
+/// Three finished subagents of the Horizon thread: `Previous agents  3`, nothing running.
+fn horizon_agents() -> Value {
+    Value::Array(
+        [
+            "Revisar PRs abiertos de la reunión",
+            "Resumir bloqueos por equipo",
+            "Cruzar acuerdos con Linear",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let at = format!("2026-12-08T09:{:02}:00.000Z", 20 + index * 5);
+            json!({
+                "id": format!("hs{index}"), "threadId": THREAD, "runId": null,
+                "parentNodeId": "node-t1", "origin": "app_owned",
+                "childThreadId": format!("hc{index}"), "title": title, "status": "completed",
+                "startedAt": at, "completedAt": null, "updatedAt": at,
+            })
+        })
+        .collect(),
+    )
+}
+
+/// Thread `t1`'s title and shell fields as `scenario` leaves it.
+fn t1_fields(scenario: UiParityScenarioId) -> (&'static str, Value) {
+    match scenario {
+        UiParityScenarioId::ChatActiveTurn => (
+            "Wire the parity export",
+            json!({
+                "status": "running", "activeRunId": "run-t1", "latestRunId": "run-t1",
+                "latestRunStartedAt": "2026-12-08T09:58:00.000Z",
+                "activityRunStartedAt": "2026-12-08T09:58:00.000Z",
+                "pendingBackgroundTasks": [
+                    { "taskId": "task-1", "kind": "subagent",
+                      "description": "Audit the settings rail", "childThreadId": "t2" },
+                    { "taskId": "pull-request-watch:github.com/pingdotgg/t3code#51540",
+                      "kind": "monitor", "description": "Watching pull request #51540",
+                      "awaited": true },
+                ],
+            }),
+        ),
+        UiParityScenarioId::ChatComposerImageChips => (
+            "Fix the screenshot crop",
+            json!({ "latestRunId": "run-t1" }),
+        ),
+        UiParityScenarioId::ChatAttachmentsCollage => (
+            "Match the Nightly screens 1:1",
+            json!({ "latestRunId": "run-t1b" }),
+        ),
+        _ if is_dogfood(scenario) => (
+            HORIZON_TITLE,
+            json!({
+                "latestRunId": "run-t1", "branch": HORIZON_BRANCH,
+                "worktreePath": HORIZON_WORKTREE, "providerInstanceId": "antigravity",
+                "modelSelection": { "instanceId": "antigravity", "model": "gemini-4-neon" },
+                "pullRequests": horizon_pull_requests(),
+            }),
+        ),
+        _ => (
+            "Compare the Rust shell with Nightly",
+            json!({ "latestRunId": "run-t1" }),
+        ),
+    }
+}
+
+/// The Horizon worktree's status: a GitHub repository on its branch, ahead of `origin/main`.
+fn horizon_status() -> Result<t3_client_runtime::wire::VcsStatusSummary, UiError> {
+    serde_json::from_value(json!({
+        "isRepo": true, "refName": HORIZON_BRANCH, "hasWorkingTreeChanges": false,
+        "hasPrimaryRemote": true, "hasUpstream": true, "aheadCount": 0, "behindCount": 0,
+        "pr": null, "workingTree": { "files": [], "insertions": 0, "deletions": 0 },
+        "branchChanges": { "baseRef": "origin/main", "insertions": 214, "deletions": 37 },
+        "sourceControlProvider": { "kind": "github", "name": "GitHub" }
+    }))
+    .map_err(seed_error("the Horizon checkout's status"))
+}
+
 impl Fixtures {
     fn load() -> Result<Self, UiError> {
         const ORCHESTRATION: &str = "contracts/orchestration_v2.json";
@@ -405,54 +585,53 @@ impl Fixtures {
         with(thread, fields)
     }
 
+    /// Project `p1`: Horizon for the dogfooding scenarios, else this repository.
+    fn project(&self, scenario: UiParityScenarioId) -> Value {
+        if is_dogfood(scenario) {
+            with(
+                self.project.clone(),
+                &json!({
+                    "id": "p1", "title": "horizon-stack",
+                    "workspaceRoot": "/Users/omar/code/horizon-stack",
+                    "createdAt": "2026-12-07T09:00:00.000Z",
+                    "updatedAt": "2026-12-07T09:00:00.000Z",
+                    "repositoryIdentity": {
+                        "canonicalKey": "github.com/omaralex24/horizon-stack",
+                        "locator": { "source": "git-remote", "remoteName": "origin",
+                                     "remoteUrl": "git@github.com:OmarAlex24/horizon-stack.git" },
+                        "displayName": "OmarAlex24/horizon-stack", "owner": "OmarAlex24",
+                        "name": "horizon-stack",
+                    },
+                }),
+            )
+        } else {
+            with(
+                self.project.clone(),
+                &json!({
+                    "id": "p1", "title": "t3code", "workspaceRoot": WORKSPACE_ROOT,
+                    "createdAt": "2026-12-07T09:00:00.000Z",
+                    "updatedAt": "2026-12-07T09:00:00.000Z",
+                }),
+            )
+        }
+    }
+
     /// The shell, config and connection every scenario shares, and the chat thread `t1` as
     /// `scenario` leaves it.
     fn store(&self, scenario: UiParityScenarioId) -> Result<StoreHandle, UiError> {
-        let (title, t1) = match scenario {
-            UiParityScenarioId::ChatActiveTurn => (
-                "Wire the parity export",
-                json!({
-                    "status": "running", "activeRunId": "run-t1", "latestRunId": "run-t1",
-                    "latestRunStartedAt": "2026-12-08T09:58:00.000Z",
-                    "activityRunStartedAt": "2026-12-08T09:58:00.000Z",
-                    "pendingBackgroundTasks": [
-                        { "taskId": "task-1", "kind": "subagent",
-                          "description": "Audit the settings rail", "childThreadId": "t2" },
-                        { "taskId": "pull-request-watch:github.com/pingdotgg/t3code#51540",
-                          "kind": "monitor", "description": "Watching pull request #51540",
-                          "awaited": true },
-                    ],
-                }),
-            ),
-            UiParityScenarioId::ChatComposerImageChips => (
-                "Fix the screenshot crop",
-                json!({ "latestRunId": "run-t1" }),
-            ),
-            UiParityScenarioId::ChatAttachmentsCollage => (
-                "Match the Nightly screens 1:1",
-                json!({ "latestRunId": "run-t1b" }),
-            ),
-            _ => (
-                "Compare the Rust shell with Nightly",
-                json!({ "latestRunId": "run-t1" }),
-            ),
-        };
-        let project = with(
-            self.project.clone(),
-            &json!({
-                "id": "p1", "title": "t3code", "workspaceRoot": WORKSPACE_ROOT,
-                "createdAt": "2026-12-07T09:00:00.000Z", "updatedAt": "2026-12-07T09:00:00.000Z",
-            }),
-        );
-        let mut threads = vec![
-            self.thread(THREAD, title, &t1),
-            self.thread("t2", "Tighten the settings rail", &json!({})),
-            self.thread(
+        let (title, t1) = t1_fields(scenario);
+        let project = self.project(scenario);
+        let mut threads = vec![self.thread(THREAD, title, &t1)];
+        if is_dogfood(scenario) {
+            threads.extend(self.horizon_threads());
+        } else {
+            threads.push(self.thread("t2", "Tighten the settings rail", &json!({})));
+            threads.push(self.thread(
                 "t3",
                 "Review the issues split view",
                 &json!({ "status": "completed" }),
-            ),
-        ];
+            ));
+        }
         if scenario == UiParityScenarioId::SidebarPopulated {
             threads.extend(self.shelved_threads());
         }
@@ -475,6 +654,11 @@ impl Fixtures {
             "enabled": true, "installed": true, "status": "ready",
             "auth": { "status": "authenticated" },
             "models": [{ "slug": "claude-opus-5-5", "name": "Claude Opus 5.5" }]
+        }, {
+            "instanceId": "antigravity", "driver": "antigravity", "displayName": "Antigravity",
+            "enabled": true, "installed": true, "status": "ready",
+            "auth": { "status": "authenticated" },
+            "models": [{ "slug": "gemini-4-neon", "name": "Gemini 4 Neon", "shortName": "4 Neon" }]
         }]);
         let config = serde_json::from_value(config).map_err(seed_error("the server config"))?;
         let projection = if shows_thread(scenario) {
@@ -485,6 +669,7 @@ impl Fixtures {
         } else {
             None
         };
+        let vcs = is_dogfood(scenario).then(horizon_status).transpose()?;
         let store = StoreHandle::new();
         store.update(|state| {
             state.apply_shell_item(snapshot);
@@ -502,6 +687,9 @@ impl Fixtures {
             }));
             if let Some(projection) = projection {
                 state.set_projection(projection);
+            }
+            if let Some(status) = vcs.clone() {
+                state.set_vcs_status(HORIZON_WORKTREE, status);
             }
             state.set_connection(ConnectionStatus::Live);
         });
@@ -558,6 +746,41 @@ impl Fixtures {
         ]
     }
 
+    /// The Horizon project's other threads, and the three finished subagents of the Horizon
+    /// thread, which no list shows.
+    fn horizon_threads(&self) -> Vec<Value> {
+        let mut threads = vec![
+            self.thread(
+                "h2",
+                "Revisar despliegue de Boat y alertas de CPU",
+                &json!({ "status": "completed", "latestRunId": "run-h2",
+                         "branch": "t3/boat-alertas-cpu" }),
+            ),
+            self.thread(
+                "h3",
+                "Migrar los tableros de métricas a Grafana",
+                &json!({ "branch": "t3/grafana-tableros" }),
+            ),
+        ];
+        for (index, title) in [
+            "Revisar PRs abiertos de la reunión",
+            "Resumir bloqueos por equipo",
+            "Cruzar acuerdos con Linear",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            threads.push(self.thread(
+                &format!("hc{index}"),
+                title,
+                &json!({ "status": "completed",
+                         "lineage": { "parentThreadId": THREAD, "relationshipToParent": "subagent",
+                                      "rootThreadId": THREAD } }),
+            ));
+        }
+        threads
+    }
+
     /// Thread `t1`'s projection: the sample's records cleared, its runs, and the turn items and
     /// subagents `scenario` shows.
     fn projection(&self, scenario: UiParityScenarioId, title: &str) -> Value {
@@ -601,6 +824,16 @@ impl Fixtures {
             .unwrap_or_default();
         projection["turnItems"] = Value::Array(turn_items(scenario, &template));
         projection["subagents"] = subagents(scenario);
+        if is_dogfood(scenario) {
+            projection["thread"] = with(
+                projection["thread"].clone(),
+                &json!({
+                    "branch": HORIZON_BRANCH, "worktreePath": HORIZON_WORKTREE,
+                    "providerInstanceId": "antigravity",
+                    "modelSelection": { "instanceId": "antigravity", "model": "gemini-4-neon" },
+                }),
+            );
+        }
         projection["updatedAt"] = json!("2026-12-08T09:59:30.000Z");
         projection
     }
@@ -655,6 +888,7 @@ fn runs(scenario: UiParityScenarioId, template: &Value) -> Value {
 fn subagents(scenario: UiParityScenarioId) -> Value {
     match scenario {
         UiParityScenarioId::ChatRichMarkdown => previous_agents(),
+        _ if is_dogfood(scenario) => horizon_agents(),
         UiParityScenarioId::ChatAttachmentsCollage => json!([
             delegated_task(
                 "8a",
@@ -680,6 +914,8 @@ fn scenario_is_chat(scenario: UiParityScenarioId) -> bool {
             | UiParityScenarioId::ChatActiveTurn
             | UiParityScenarioId::ChatComposerImageChips
             | UiParityScenarioId::ChatAttachmentsCollage
+            | UiParityScenarioId::ChatDetailsLinkedPrs
+            | UiParityScenarioId::ComposerMultiAttachments
     )
 }
 
@@ -687,6 +923,7 @@ fn scenario_is_chat(scenario: UiParityScenarioId) -> bool {
 /// palette over it.
 fn shows_thread(scenario: UiParityScenarioId) -> bool {
     scenario_is_chat(scenario)
+        || is_dogfood(scenario)
         || matches!(
             scenario,
             UiParityScenarioId::SidebarPopulated | UiParityScenarioId::CommandPalette
@@ -789,6 +1026,23 @@ fn turn_items(scenario: UiParityScenarioId, template: &Value) -> Vec<Value> {
             ),
         ],
         UiParityScenarioId::ChatAttachmentsCollage => collage_turn_items(template),
+        _ if is_dogfood(scenario) => vec![
+            user_message(
+                template,
+                "u1",
+                1,
+                "Consolida los pendientes de la reunión de Horizon y dime qué PRs siguen abiertos.",
+                &json!({}),
+            ),
+            reply(
+                template,
+                "a1",
+                2,
+                "Quedan **tres** PRs abiertos en el stack de pendientes (#3656, #3657 y #3658) y \
+                 dos bloqueos: la migración de Linear y el acceso a Grafana. Los detalles del hilo \
+                 listan los 28 PRs vinculados.",
+            ),
+        ],
         _ => vec![
             user_message(
                 template,
@@ -1193,13 +1447,19 @@ fn window(
     // image's own frame, which an undecoded image still lays out.
     let attachment_images = (scenario == UiParityScenarioId::ChatAttachmentsCollage)
         .then(|| Arc::clone(&fixtures.attachment_images));
-    let clipboard = (scenario == UiParityScenarioId::ChatComposerImageChips)
-        .then(|| {
-            ClipboardImage::from_png(Arc::clone(&fixtures.badge))
-                .map(|image| ClipboardContent::new("").with_image(image))
-                .ok_or_else(|| UiError::Seed("the composer's image is no PNG".into()))
-        })
-        .transpose()?;
+    let clipboard = |png: Arc<[u8]>| {
+        ClipboardImage::from_png(png)
+            .map(|image| ClipboardContent::new("").with_image(image))
+            .ok_or_else(|| UiError::Seed("the composer's image is no PNG".into()))
+    };
+    let clipboards = match scenario {
+        UiParityScenarioId::ChatComposerImageChips => vec![clipboard(Arc::clone(&fixtures.badge))?],
+        UiParityScenarioId::ComposerMultiAttachments => dogfood_pastes()?
+            .into_iter()
+            .map(clipboard)
+            .collect::<Result<_, _>>()?,
+        _ => Vec::new(),
+    };
     Ok(move || {
         let (commands, mut asked) = mpsc::unbounded_channel();
         let link = Link {
@@ -1210,7 +1470,7 @@ fn window(
         };
         let mut app = App::new(store, Some(link), NOW);
         app.refresh();
-        open(&mut app, scenario, clipboard.as_ref());
+        open(&mut app, scenario, &clipboards);
         answers.answer(&mut asked);
         crate::view::workspace::take_utility_answers(&mut app);
         select_row(&mut app, scenario);
@@ -1220,7 +1480,7 @@ fn window(
     })
 }
 
-fn open(app: &mut App, scenario: UiParityScenarioId, clipboard: Option<&ClipboardContent>) {
+fn open(app: &mut App, scenario: UiParityScenarioId, clipboards: &[ClipboardContent]) {
     let section = match scenario {
         UiParityScenarioId::SettingsGeneral => Some(SettingsSection::General),
         UiParityScenarioId::SettingsProviders => Some(SettingsSection::Providers),
@@ -1248,9 +1508,25 @@ fn open(app: &mut App, scenario: UiParityScenarioId, clipboard: Option<&Clipboar
             app.select_thread(THREAD);
             app.open_overlay(Overlay::Palette);
         }
+        UiParityScenarioId::SidebarHoverPreview => {
+            app.select_thread(THREAD);
+            app.sidebar_ui.preview = Some(THREAD.to_owned());
+        }
+        UiParityScenarioId::SurfacePickerSplit => {
+            app.select_thread(THREAD);
+            app.toggle_right_panel();
+        }
+        UiParityScenarioId::ComposerMultiAttachments => {
+            app.select_thread(THREAD);
+            app.draft = TextEdit::new("Compara estas capturas con Nightly ");
+            app.draft.set_caret(app.draft.text.len());
+            for clipboard in clipboards {
+                app.paste_images(clipboard);
+            }
+        }
         _ => {
             app.select_thread(THREAD);
-            if let Some(clipboard) = clipboard {
+            if let Some(clipboard) = clipboards.first() {
                 app.draft = TextEdit::new("Crop it like the design");
                 app.draft.set_caret("Crop it ".len());
                 app.paste_images(clipboard);
@@ -1504,7 +1780,53 @@ fn metrics(
             u32::try_from(drawn).unwrap_or_default()
         }),
         palette_submenus: Vec::new(),
+        ..dogfood_metrics(runtime, elements)
     }
+}
+
+/// The dogfooding scenarios' measures: the composer strip's left gap and thumbnails, and the
+/// hover card's overflow past the window and its place beside the sidebar.
+fn dogfood_metrics(runtime: &Runtime<App>, elements: &[ElementInfo]) -> UiParityMetrics {
+    let rect = |key: &str| runtime.presented(key).map(|(rect, _)| round(rect));
+    let strip = rect("composer/attachments");
+    let card = rect("sidebar/hover-card");
+    let lefts = thumbnails(elements);
+    let (width, height) = points(SIZE);
+    UiParityMetrics {
+        attachment_strip_left_gap: strip
+            .zip(lefts.iter().copied().reduce(f32::min))
+            .map(|(strip, left)| ((left - strip[0]) * 100.0).round() / 100.0),
+        attachment_thumbnails: strip.map(|_| u32::try_from(lefts.len()).unwrap_or_default()),
+        hover_card_overflow: card.map(|card| {
+            let past = [
+                -card[0],
+                -card[1],
+                card[0] + card[2] - width,
+                card[1] + card[3] - height,
+            ];
+            (past.into_iter().fold(0.0, f32::max) * 100.0).round() / 100.0
+        }),
+        hover_card_gap: card
+            .zip(rect("sidebar"))
+            .map(|(card, sidebar)| ((card[0] - (sidebar[0] + sidebar[2])) * 100.0).round() / 100.0),
+        ..UiParityMetrics::default()
+    }
+}
+
+/// The left edges of the composer's drawn thumbnails (`composer/attachment/<key>`).
+fn thumbnails(elements: &[ElementInfo]) -> Vec<f32> {
+    elements
+        .iter()
+        .filter(|element| shown(element))
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .and_then(|key| key.strip_prefix("composer/attachment/"))
+                .is_some_and(|rest| !rest.contains('/'))
+        })
+        .map(|element| element.rect[0])
+        .collect()
 }
 
 /// The space between the first group's last row (SnapShots) and the next group's heading.
@@ -1685,6 +2007,30 @@ fn render(
         .map_err(UiError::Render);
     drop(script);
     rendered
+}
+
+/// The dogfooding scenarios' store (the Horizon thread [`HORIZON`] with its 28 linked pull
+/// requests and three previous agents, `h2`, `h3`), for the behaviour parity tests.
+///
+/// # Errors
+/// When a golden sample is missing or no longer decodes.
+pub fn dogfood_store() -> Result<StoreHandle, UiError> {
+    Fixtures::load()?.store(UiParityScenarioId::ChatDetailsLinkedPrs)
+}
+
+/// The PNGs the dogfooding composer scenario pastes: the four collage screens, the project
+/// badge, then the first screen again.
+///
+/// # Errors
+/// When a fixture image fails to encode.
+pub fn dogfood_pastes() -> Result<Vec<Arc<[u8]>>, UiError> {
+    let mut pngs: Vec<Arc<[u8]>> = SCREENS
+        .iter()
+        .map(|screen| screen_png(screen).map(Arc::from))
+        .collect::<Result<_, _>>()?;
+    pngs.push(badge_png().map(Arc::from)?);
+    pngs.push(Arc::clone(&pngs[0]));
+    Ok(pngs)
 }
 
 /// Renders every scenario in both appearances into `out_dir`; the files written, in order.

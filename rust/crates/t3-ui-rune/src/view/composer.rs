@@ -209,7 +209,10 @@ fn thumbnail(image: &ComposerImage, palette: &Palette) -> El {
         .hover_motion(TRANSITION, TRANSITION)
         .border(1.0, Color::WHITE.alpha(0.2))
         .shadow(1.0, 2.0, Color::BLACK.alpha(0.12))
-        .on_press(move |app: &mut App| app.remove_image(key))
+        .on_press_tx(move |app: &mut App, tx: &mut Tx| {
+            tx.instant();
+            app.remove_image(key);
+        })
         .child(glyph(&icons::X, 12.0, Color::WHITE));
     el().key(format!("composer/attachment/{key}"))
         .label(name.clone())
@@ -304,7 +307,16 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
             composer_mentions::keys(app, event, tx) || alternate_submit(app, event)
         })
         .on_submit(|app: &mut App, _: &mut Tx| app.submit())
-        .on_input_paste(|app: &mut App, content, _: &mut Tx| app.paste_images(content))
+        .on_input_paste(|app: &mut App, content, tx: &mut Tx| {
+            // The web composer grows at once and the tile simply appears. The read lands a frame
+            // after the keystroke, whose commit springs unless its motion is none: the card then
+            // slid up under the strip, which covered the draft for a dozen frames.
+            let pasted = app.paste_images(content);
+            if pasted {
+                tx.motion(rune::Spring::NONE);
+            }
+            pasted
+        })
         .pill_style(move |id| {
             chip_style(if is_reply_chip(id) {
                 reply_ink

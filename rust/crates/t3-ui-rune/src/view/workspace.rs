@@ -20,7 +20,7 @@ use crate::view::parts::{Bind, action_button, empty_state};
 use crate::view::{
     ButtonLook, MAC, composer, git_panel, glyph, inspector, issues_panel, keybindings_panel,
     mcp_panel, minimap, mod_key, monogram, onboarding, pull_requests_panel, shortcut_label,
-    terminal, timeline,
+    surfaces, terminal, timeline,
 };
 
 /// What wakes the window once a utility view's read lands.
@@ -113,6 +113,17 @@ fn titlebar_control(
     pointer(control.child(glyph(glyph_icon, 16.0, ink).group_color(palette.foreground)))
 }
 
+/// A titlebar toggle whose tooltip names it (the right split pane's layout controls).
+pub(crate) fn titlebar_toggle(
+    key: &str,
+    tip: &str,
+    glyph_icon: &'static rune::Icon,
+    on: bool,
+    palette: &Palette,
+) -> El {
+    titlebar_control(key, tip, tip, glyph_icon, on, palette).checked(on)
+}
+
 fn titlebar_button(
     key: &str,
     label: &str,
@@ -147,11 +158,6 @@ fn toggle(
             .child(glyph(glyph_icon, 16.0, palette.muted.alpha(0.6)));
     }
     titlebar_control(key, label, tip, glyph_icon, on, palette).checked(on)
-}
-
-/// `Source control` with its shortcut as this platform writes it.
-fn git_tip() -> String {
-    format!("Source control ({})", shortcut_label("Ctrl Shift G", MAC))
 }
 
 /// A breadcrumb's `/` (`WorkspaceBreadcrumbSeparator`, in `--icon-muted`).
@@ -345,26 +351,37 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool, titlebar_inset: f
     if has_thread || app.details_open() {
         details_toggle = details_toggle.on_press(App::toggle_inspector);
     }
+    let controls = row()
+        .key("header/controls")
+        .gap(4.0)
+        .center_y()
+        .child(details_toggle);
+    // With the right split pane open its tab bar carries the other controls
+    // (`ThreadPanelHeaderControl`): only the details toggle stays on the chat's topbar.
+    let controls = if surfaces::pane_width(app, 1.0) > 0.0 {
+        controls
+    } else {
+        let mut panel_toggle = toggle(
+            "header/git",
+            "Toggle right panel",
+            &if has_thread {
+                format!("Toggle right panel ({})", shortcut_label("Ctrl Alt B", MAC))
+            } else {
+                "Right panel is unavailable without a thread".to_owned()
+            },
+            &icons::PANEL_RIGHT,
+            false,
+            has_thread,
+            palette,
+        );
+        if has_thread {
+            panel_toggle = panel_toggle.on_press(App::toggle_right_panel);
+        }
+        controls.child(terminal_toggle).child(panel_toggle)
+    };
     topbar(sidebar_visible, titlebar_inset, !has_thread, palette)
         .child(crumbs)
-        .child(
-            row()
-                .key("header/controls")
-                .gap(4.0)
-                .center_y()
-                .child(details_toggle)
-                .child(terminal_toggle)
-                .child(
-                    titlebar_button(
-                        "header/git",
-                        "Source control (Ctrl Shift G)",
-                        &git_tip(),
-                        &icons::PANEL_RIGHT,
-                        palette,
-                    )
-                    .on_press(|app: &mut App| app.open_panel(Panel::Git)),
-                ),
-        )
+        .child(controls)
 }
 
 /// The open panel, filling the workspace below the topbar.
@@ -797,6 +814,32 @@ pub fn workspace(
         }
         return column.child(panel_view(app, panel, palette, width));
     }
+    let pane = surfaces::pane_width(app, width);
+    if pane > 0.0 && app.right_panel.maximized {
+        return surfaces::pane(app, palette, width);
+    }
+    let chat = chat_workspace(app, palette, sidebar_visible, titlebar_inset, width - pane);
+    if pane <= 0.0 {
+        return chat;
+    }
+    row()
+        .key("workspace/split")
+        .w(width.max(0.0))
+        .h_full()
+        .min_w(0.0)
+        .child(chat)
+        .child(surfaces::pane(app, palette, pane))
+}
+
+/// The chat column `width` points wide: its topbar, the timeline under the composer with the
+/// details card on its canvas, and the terminal drawer.
+fn chat_workspace(
+    app: &App,
+    palette: &Palette,
+    sidebar_visible: bool,
+    titlebar_inset: f32,
+    width: f32,
+) -> El {
     let kit = palette.kit();
     let card = app
         .vm
@@ -834,7 +877,9 @@ pub fn workspace(
         canvas = canvas.child(inspector::inline(app, model, palette, placement));
     }
     column = column.child(canvas);
-    if app.ui.terminal_open {
+    let terminal_in_pane = surfaces::pane_width(app, width) > 0.0
+        && app.right_panel.active == Some(app::Surface::Terminal);
+    if app.ui.terminal_open && !terminal_in_pane {
         column = column.child(crate::motion::panel_slide(
             terminal::drawer(app, palette),
             Edge::Bottom,
@@ -930,6 +975,7 @@ mod tests {
             scripts: Vec::new(),
             editors: vec![EditorId::Zed, EditorId::FileManager],
             agents: vec![agent("a1", RowStatus::Done), agent("a2", RowStatus::Failed)],
+            pull_requests: Vec::new(),
         }
     }
 
@@ -1225,7 +1271,7 @@ mod tests {
         for row in [
             "thread-details/environment",
             "thread-details/open-in",
-            "thread-details/scripts",
+            "thread-details/scripts/add",
             "thread-details/branch",
             "thread-details/git",
             "thread-details/changes",

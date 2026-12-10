@@ -981,9 +981,13 @@ fn the_palette_opens_from_the_composer_filters_and_runs_what_it_finds() {
     assert!(
         matches!(drain(&mut commands).as_slice(), [UiCommand::OpenThread { thread_id, .. }] if thread_id == "t2")
     );
+    assert!(
+        runtime.state.draft.text.is_empty(),
+        "t2 opens on its own draft, as `draftsByThreadKey` keeps one per thread"
+    );
     assert_eq!(
-        runtime.state.draft.text, "half a thought",
-        "the draft survives"
+        runtime.state.composer_drafts["t1"].draft.text, "half a thought",
+        "t1's draft waits for it"
     );
 
     press(&mut runtime, Key::Command('k'), ctrl());
@@ -1811,10 +1815,6 @@ fn reconnect_runs_from_the_offline_pill() {
         },
     ] {
         let (mut runtime, mut commands) = shell_over(store_with(status), (1440.0, 900.0));
-        assert!(
-            runtime.presented("sidebar/refresh/status").is_some(),
-            "the footer's Refresh marks the trouble"
-        );
         runtime.click("connection/reconnect");
         runtime.frame(0.016);
         assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
@@ -1987,11 +1987,12 @@ fn the_git_panel_opens_from_its_shortcut_topbar_and_palette_and_runs_live_vcs_co
     runtime.click("header/git");
     settle(&mut runtime);
     assert_eq!(
-        runtime.state.panel,
-        Some(Panel::Git),
-        "the topbar opens it too"
+        (runtime.state.panel, runtime.state.right_panel.open),
+        (None, true),
+        "the topbar's third control opens the right split pane beside the chat, not this page"
     );
-    runtime.click("header/close-panel");
+    runtime.click("header/git");
+    settle(&mut runtime);
     press(&mut runtime, Key::Command('k'), ctrl());
     type_text(&mut runtime, "git");
     press(&mut runtime, Key::Enter, Mods::default());
@@ -2476,6 +2477,7 @@ fn nightly_store() -> StoreHandle {
     snoozed["snoozedUntil"] = json!("2099-01-01T09:00:00.000Z");
     snoozed["snoozedAt"] = json!("2026-12-07T13:00:00.000Z");
     let mut settled = thread("s1", "Old upload flow", "completed");
+    settled["settledOverride"] = json!("settled");
     settled["settledAt"] = json!("2026-12-06T10:00:00.000Z");
     let mut project = sample("OrchestrationProjectShell", "sample0");
     project["id"] = json!("p1");
@@ -2620,7 +2622,7 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
         "sidebar/pull-requests",
         "sidebar/issues",
         "sidebar/usage",
-        "sidebar/refresh",
+        "sidebar/update",
     ];
     for pair in keys.windows(2) {
         assert!(
@@ -2633,14 +2635,14 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
     for gone in ["sidebar/review", "sidebar/mcp", "sidebar/keybindings"] {
         assert!(runtime.presented(gone).is_none(), "{gone} left the footer");
     }
-    assert!(
-        runtime.presented("sidebar/refresh/status").is_none(),
-        "no status dot while live"
-    );
     drain(&mut commands);
-    runtime.click("sidebar/refresh");
+    runtime.click("sidebar/update");
     runtime.frame(0.016);
-    assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::RefreshProviders],
+        "`Check for updates` checks the providers again"
+    );
     runtime.click("sidebar/pull-requests");
     settle(&mut runtime);
     assert_eq!(runtime.state.panel, Some(Panel::PullRequests));
@@ -2728,11 +2730,11 @@ fn a_utility_page_trades_the_footer_entries_for_back_until_it_closes() {
             assert!(runtime.presented(key).is_none(), "{panel:?} hides {key}");
         }
         let back = rect(&runtime, "sidebar/footer/back");
-        let refresh = rect(&runtime, "sidebar/refresh");
+        let update = rect(&runtime, "sidebar/update");
         let footer = rect(&runtime, "sidebar/footer");
         assert!(
-            back[0] < refresh[0] && back[2] > footer[2] / 2.0,
-            "{panel:?}: Back fills the footer, Refresh at its end"
+            back[0] < update[0] && back[2] > footer[2] / 2.0,
+            "{panel:?}: Back fills the footer, the update control at its end"
         );
         assert_eq!(
             runtime

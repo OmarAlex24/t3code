@@ -524,7 +524,7 @@ fn short_name(name: &str, driver: &str) -> Option<String> {
 }
 
 /// The trigger's model name (`getTriggerDisplayModelName`).
-fn trigger_name(provider: &ProviderSummary, model: &ProviderModel) -> String {
+pub(crate) fn trigger_name(provider: &ProviderSummary, model: &ProviderModel) -> String {
     model
         .short_name
         .clone()

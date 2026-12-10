@@ -15,9 +15,10 @@ use t3_contracts::orchestration_v2::{
 };
 
 use super::background_work::holds_completion;
+use super::pull_requests;
 use super::{
     ProjectBadge, PullRequestState, RowPullRequest, RowStatus, SidebarModel, SidebarRow, UiState,
-    age_label, is_subagent, project_title, row_status, status_meta,
+    age_label, is_listed_lineage, project_title, row_status, status_meta,
 };
 use crate::store::ClientStore;
 use crate::wire::ProviderSummary;
@@ -275,15 +276,10 @@ fn running_subagents(thread: &Thread) -> u32 {
 }
 
 /// Settled: the user (or the server's auto-settlement) settled it. The web list reads
-/// `settledOverride` alone; every server path that settles writes both fields, so a `settledAt`
-/// left without an override (older or imported data) still settles, as the server's own
-/// `unsettledOnly` read counts it, while an explicit `active` override keeps it out.
+/// `settledOverride` alone (`partitionThreadList`), so a `settledAt` left without an override
+/// does not settle a thread.
 fn is_settled(thread: &Thread) -> bool {
-    match thread.settled_override {
-        Some(OrchestrationV2SettledOverride::Settled) => true,
-        Some(OrchestrationV2SettledOverride::Active) => false,
-        None => thread.settled_at.is_some(),
-    }
+    thread.settled_override == Some(OrchestrationV2SettledOverride::Settled)
 }
 
 fn request_kind(thread: &Thread) -> Option<&str> {
@@ -590,137 +586,19 @@ fn repo_slug(store: &ClientStore, project_id: &str) -> String {
         .unwrap_or_else(|| project.title.as_str().to_owned())
 }
 
-fn pull_request_state(snapshot: &Value) -> Option<PullRequestState> {
-    if snapshot.get("isDraft").and_then(Value::as_bool) == Some(true) {
-        return Some(PullRequestState::Draft);
-    }
-    match snapshot.get("state").and_then(Value::as_str)? {
-        "open" => Some(PullRequestState::Open),
-        "merged" => Some(PullRequestState::Merged),
-        "closed" => Some(PullRequestState::Closed),
-        _ => None,
-    }
-}
-
-fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Value::as_str)
-}
-
-/// A pull request link's snapshot, once the server synced one.
-fn snapshot(link: &Value) -> Option<&Value> {
-    link.get("snapshot").filter(|snapshot| !snapshot.is_null())
-}
-
-/// `normalizedKeyOf`'s repository part, which ties a stack or a branch chain to one repository.
-fn repository_key(link: &Value) -> String {
-    format!(
-        "{}/{}",
-        text(link, "host").unwrap_or_default().to_lowercase(),
-        text(link, "repository").unwrap_or_default().to_lowercase()
-    )
-}
-
-/// `landedBeforeLinked`: a pull request that merged or closed before its parent was linked does
-/// not hang under it.
-fn landed_before_linked(link: &Value, parent: &Value) -> bool {
-    let Some(snapshot) = snapshot(link) else {
-        return false;
-    };
-    if text(snapshot, "state") == Some("open") {
-        return false;
-    }
-    let instant = |raw: Option<&str>| raw.and_then(|raw| DateTimeUtc::parse(raw).ok());
-    let landed = instant(text(snapshot, "mergedAt").or_else(|| text(snapshot, "closedAt")));
-    let linked = instant(text(parent, "linkedAt"));
-    matches!((landed, linked), (Some(landed), Some(linked)) if landed.epoch_millis() < linked.epoch_millis())
-}
-
-/// How many chains `resolveThreadPullRequestChains` splits the visible links into: one per native
-/// stack, then one per base of the chains their snapshots' head and base branches form, and one
-/// for each link no chain took.
-fn pull_request_chains(visible: &[&Value]) -> usize {
-    let identity = |link: &Value| {
-        (
-            repository_key(link),
-            link.get("number").and_then(Value::as_u64),
-        )
-    };
-    let mut placed = HashSet::new();
-    let mut stacks = HashSet::new();
-    for link in visible {
-        if let Some(stack) = link.get("stack").and_then(|stack| text(stack, "id")) {
-            stacks.insert(format!("{}#stack:{stack}", repository_key(link)));
-            placed.insert(identity(link));
-        }
-    }
-    let remaining: Vec<&Value> = visible
-        .iter()
-        .copied()
-        .filter(|link| !placed.contains(&identity(link)))
-        .collect();
-    let branch = |link: &Value, branch: &str| format!("{}:{branch}", repository_key(link));
-    let mut by_head: HashMap<String, Option<usize>> = HashMap::new();
-    for (index, link) in remaining.iter().enumerate() {
-        if let Some(head) = snapshot(link).and_then(|snapshot| text(snapshot, "headBranch")) {
-            by_head
-                .entry(branch(link, head))
-                .and_modify(|slot| *slot = None)
-                .or_insert(Some(index));
-        }
-    }
-    let parent_of = |index: usize| {
-        let link = remaining[index];
-        let base = snapshot(link).and_then(|snapshot| text(snapshot, "baseBranch"))?;
-        let parent = (*by_head.get(&branch(link, base))?)?;
-        (parent != index && !landed_before_linked(link, remaining[parent])).then_some(parent)
-    };
-    let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
-    for index in 0..remaining.len() {
-        if let Some(parent) = parent_of(index) {
-            children.entry(parent).or_default().push(index);
-        }
-    }
-    let mut chains = stacks.len();
-    for base in (0..remaining.len()).filter(|&index| parent_of(index).is_none()) {
-        let mut layers = 0;
-        let mut pending = vec![base];
-        while let Some(next) = pending.pop() {
-            if !placed.insert(identity(remaining[next])) {
-                continue;
-            }
-            layers += 1;
-            pending.extend(children.get(&next).into_iter().flatten().rev());
-        }
-        chains += usize::from(layers > 0);
-    }
-    chains
-        + remaining
-            .iter()
-            .filter(|link| placed.insert(identity(link)))
-            .count()
-}
-
 /// The thread's pull request badge (`resolveThreadPullRequestBadge`): several linked pull
 /// requests (a dismissed stack member is not one) read as one stack or `+N` in their combined
 /// state, one reads its number, and a thread with none falls back to its linked or branch pull
 /// request.
 fn pull_request(thread: &Thread) -> Option<RowPullRequest> {
-    let visible: Vec<&Value> = thread
-        .pull_requests
-        .as_ref()
-        .and_then(Option::as_ref)
-        .into_iter()
-        .flatten()
-        .filter(|link| text(link, "source") != Some("stack-dismissed"))
-        .filter(|link| link.get("number").and_then(Value::as_u64).is_some())
-        .collect();
+    let visible = pull_requests::visible_links(thread);
     if let [link] = visible.as_slice() {
         return Some(RowPullRequest::Single {
             number: link
                 .get("number")
                 .and_then(Value::as_u64)
                 .unwrap_or_default(),
-            state: link.get("snapshot").and_then(pull_request_state),
+            state: link.get("snapshot").and_then(pull_requests::state_of),
         });
     }
     if visible.len() > 1 {
@@ -728,7 +606,7 @@ fn pull_request(thread: &Thread) -> Option<RowPullRequest> {
             .iter()
             .map(|link| {
                 link.get("snapshot")
-                    .and_then(pull_request_state)
+                    .and_then(pull_requests::state_of)
                     .unwrap_or(PullRequestState::Open)
             })
             .collect();
@@ -747,7 +625,7 @@ fn pull_request(thread: &Thread) -> Option<RowPullRequest> {
         } else {
             PullRequestState::Closed
         };
-        return Some(if pull_request_chains(&visible) == 1 {
+        return Some(if pull_requests::chain_count(&visible) == 1 {
             RowPullRequest::Stack {
                 layers: visible.len(),
                 state,
@@ -881,7 +759,7 @@ pub(super) fn sidebar(
     for thread in store
         .threads()
         .iter()
-        .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none())
+        .filter(|thread| is_listed_lineage(thread) && thread.deleted_at.is_none())
     {
         match rows.section(thread) {
             Section::Pinned => pinned.push(thread),

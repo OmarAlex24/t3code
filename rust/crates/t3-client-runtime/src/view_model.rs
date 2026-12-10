@@ -22,6 +22,7 @@ pub mod details;
 pub mod diff;
 pub mod keybindings;
 pub mod palette;
+pub mod pull_requests;
 pub mod requests;
 mod sidebar;
 mod t3_tools;
@@ -72,6 +73,8 @@ pub struct UiState {
     pub archived_open: bool,
     /// Whether the thread details card is open where it fits on the canvas (`inlineOpen`).
     pub inspector_open: bool,
+    /// Whether the right split pane shows, whose surfaces read the details model too.
+    pub right_panel_open: bool,
     /// Whether the card is open as a popover under the topbar (`popoverOpen`).
     pub inspector_popover: bool,
     /// The model the user picked for the open thread's next message, if any.
@@ -937,6 +940,8 @@ pub struct InspectorModel {
     /// The subagents this thread started, newest first, then the tasks it delegated to linked
     /// environments (`ThreadRelationshipsControl`'s lineage).
     pub agents: Vec<InspectorAgent>,
+    /// The linked pull requests under the branch: the current one, then the rest in list order.
+    pub pull_requests: Vec<pull_requests::PullRequestLine>,
 }
 
 /// A subagent the open thread started.
@@ -1149,11 +1154,13 @@ fn status_meta(status: RowStatus, updated_ms: i64, now_ms: i64) -> String {
     }
 }
 
-fn is_subagent(thread: &OrchestrationV2ThreadShell) -> bool {
-    thread
-        .lineage
-        .get("parentThreadId")
-        .is_some_and(|parent| !parent.is_null())
+/// `isListedThreadLineage`: subagents, side chats and a workflow run's agent steps live inside
+/// their parent's view, never in thread lists; a fork is a thread of its own.
+fn is_listed_lineage(thread: &OrchestrationV2ThreadShell) -> bool {
+    let lineage = &thread.lineage;
+    lineage.get("relationshipToParent").and_then(Value::as_str) != Some("subagent")
+        && lineage.get("sideChat").and_then(Value::as_bool) != Some(true)
+        && lineage.get("workflowStep").and_then(Value::as_bool) != Some(true)
 }
 
 fn project_title(store: &ClientStore, project_id: &str) -> String {
@@ -1891,6 +1898,10 @@ fn inspector(store: &ClientStore, conversation: &ConversationModel) -> Inspector
             .map(|config| config.available_editors.clone())
             .unwrap_or_default(),
         agents,
+        pull_requests: store
+            .thread_or_archived(&conversation.thread_id)
+            .map(pull_requests::details_lines)
+            .unwrap_or_default(),
     }
 }
 
@@ -1930,7 +1941,7 @@ impl AppViewModel {
         let conversation = selected.map(|thread| conversation(store, thread, cache));
         let inspector = conversation
             .as_ref()
-            .filter(|_| ui.inspector_open || ui.inspector_popover)
+            .filter(|_| ui.inspector_open || ui.inspector_popover || ui.right_panel_open)
             .map(|conversation| inspector(store, conversation));
         Self {
             environment_label: store.config().map_or_else(
