@@ -77,11 +77,11 @@ fn type_text(runtime: &mut Runtime<App>, text: &str) {
     }
 }
 
-/// The primary modifier as the shortcuts read it on every platform.
-fn primary() -> Mods {
+/// The primary modifier as each platform reports it: ⌘ alone on macOS, Ctrl sets both elsewhere.
+fn primary(mac: bool) -> Mods {
     Mods {
         cmd: true,
-        ctrl: true,
+        ctrl: !mac,
         ..Mods::default()
     }
 }
@@ -94,7 +94,8 @@ fn paste(
 ) {
     let image = ClipboardImage::from_png(Arc::clone(png)).expect("a PNG");
     clipboard.set_content(ClipboardContent::new("").with_image(image));
-    press(runtime, Key::Command('v'), primary());
+    let mods = primary(runtime.state.mac);
+    press(runtime, Key::Command('v'), mods);
 }
 
 fn open_horizon(runtime: &mut Runtime<App>) {
