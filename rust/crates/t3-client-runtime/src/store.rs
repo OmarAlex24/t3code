@@ -918,8 +918,13 @@ impl ClientStore {
         self.vcs.get(cwd)
     }
 
-    /// Records the server config.
+    /// Records the server config, with the usage-limit sources its snapshot carries.
     pub fn set_config(&mut self, config: ServerConfig) {
+        if let Some(Some(raw)) = &config.usage_limit_sources {
+            self.usage_limit_sources = crate::usage_limits::decode_usage_limit_sources(Some(
+                &serde_json::Value::Array(raw.clone()),
+            ));
+        }
         self.config = Some(config);
         self.changed();
     }

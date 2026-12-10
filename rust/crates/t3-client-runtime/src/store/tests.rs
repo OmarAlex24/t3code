@@ -940,3 +940,44 @@ fn notices_expire_by_their_ttl() {
         "a dismissed notice never expires"
     );
 }
+
+#[test]
+fn a_config_snapshot_carries_its_usage_limit_sources_into_the_store() {
+    let golden = t3_parity_harness::load_golden_json("contracts/auth_server.json");
+    let mut config = golden["schemas"]["ServerConfig"]["samples"]
+        .as_array()
+        .and_then(|samples| samples.iter().find(|sample| sample["name"] == "minimal"))
+        .map(|sample| sample["output"].clone())
+        .expect("a server config sample");
+    config["usageLimitSources"] = json!([
+        { "id": "cliproxy-hub", "kind": "cliproxy", "label": "CLI Proxy",
+          "endpoint": "https://cliproxy-hub.omaralex.dev/v0/management",
+          "accounts": [{ "id": "omar.json", "driver": "codex", "email": "omar@example.com",
+              "usageLimits": { "checkedAt": "2026-12-08T09:00:00.000Z",
+                  "windows": [{ "id": "primary", "kind": "session", "label": "5h limit",
+                      "usedPercent": 40 }] } }] },
+        { "id": "future", "kind": "someNewKind", "label": "Future" },
+    ]);
+    let mut store = ClientStore::new();
+    store.set_config(serde_json::from_value(config.clone()).expect("a server config"));
+    let sources = store.usage_limit_sources();
+    assert_eq!(sources.len(), 1, "the unknown kind is skipped");
+    assert_eq!(sources[0].id, "cliproxy-hub");
+    assert_eq!(
+        sources[0].accounts[0].email.as_deref(),
+        Some("omar@example.com")
+    );
+
+    let revision = store.revision();
+    config
+        .as_object_mut()
+        .expect("a config object")
+        .remove("usageLimitSources");
+    store.set_config(serde_json::from_value(config).expect("a server config"));
+    assert_eq!(
+        store.usage_limit_sources().len(),
+        1,
+        "a snapshot without the key keeps the sources the stream carried"
+    );
+    assert!(store.revision() > revision);
+}
