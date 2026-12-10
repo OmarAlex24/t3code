@@ -318,7 +318,7 @@ fn this_app(app: &App, palette: &Palette) -> El {
                     "settings/env/local-environment".to_owned(),
                     "Local environment",
                     if enabled {
-                        "Run agents on this computer. Turn off to use T3 Code only with remote \
+                        "Run agents on this computer. Turn off to use R3 only with remote \
                          environments."
                     } else {
                         "Turned off. Agents only run in remote environments."

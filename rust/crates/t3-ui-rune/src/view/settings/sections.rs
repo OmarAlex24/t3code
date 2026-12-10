@@ -283,8 +283,8 @@ pub static PULL_REQUESTS: [Setting; 2] = [
     device(
         "pull-request-links-open-in-app",
         "pullRequestLinksOpenInApp",
-        "Open pull requests in T3 Code",
-        "Clicking a pull request link opens it in T3 Code. Turn off to open pull request links \
+        "Open pull requests in R3",
+        "Clicking a pull request link opens it in R3. Turn off to open pull request links \
          like any other link, on your git host.",
         Control::Switch(true),
     ),
@@ -428,7 +428,8 @@ const IDLE_COMPACTION: [(&str, &str); 3] = [
     ("off", "Never"),
 ];
 
-/// Threads → Compact idle threads, on the server.
+/// `CompactIdleThreadsRow` (Providers → Advanced): the mode, saved with the legacy switch older
+/// clients read.
 pub static COMPACT_IDLE: Setting = server(
     "compact-idle-threads",
     "idleCompaction",
@@ -472,7 +473,7 @@ pub static BROWSING: [Setting; 3] = [
         },
         Control::Select(
             "system",
-            &[("system", "Your default browser"), ("app", "T3 Code")],
+            &[("system", "Your default browser"), ("app", "R3")],
             192.0,
         ),
     ),
@@ -691,7 +692,7 @@ pub static LABS_SERVER: [Setting; 5] = [
         "mcp-gateway-beta",
         "mcpGatewayEnabled",
         "MCP gateway",
-        "Agents reach HTTP MCP servers through T3 Code, which signs them in and keeps the sign-in \
+        "Agents reach HTTP MCP servers through the server, which signs them in and keeps the sign-in \
          out of the agent's config. Servers signed in elsewhere sign in again here.",
         Control::Switch(false),
     ),
@@ -889,7 +890,6 @@ pub fn threads(app: &App, palette: &Palette) -> El {
         ),
         grouped("Usage limits", rows(app, &USAGE_LIMITS, palette), palette),
         grouped("Auto-settle", auto_settle(app, palette), palette),
-        grouped("Idle compaction", vec![compact_idle(app, palette)], palette),
     ])
 }
 
@@ -1023,11 +1023,6 @@ fn auto_settle(app: &App, palette: &Palette) -> Vec<El> {
         rows.push(setting_row(app, &KEEP_WITH_PR, palette));
     }
     rows
-}
-
-/// `CompactIdleThreadsRow`: the mode, saved with the legacy switch older clients read.
-fn compact_idle(app: &App, palette: &Palette) -> El {
-    super::controls::setting_row(app, &COMPACT_IDLE, palette)
 }
 
 /// Settings → Browser.

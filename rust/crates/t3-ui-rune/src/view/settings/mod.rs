@@ -427,15 +427,43 @@ fn header(app: &App, palette: &Palette) -> El {
                         .font(palette.ui(type_::BODY))
                         .color(palette.icon_muted),
                 )
-                .child(
-                    text(section.label())
-                        .key("settings/breadcrumb/current")
-                        .font(palette.ui(type_::BODY_MEDIUM))
-                        .color(palette.foreground)
-                        .truncate(),
-                ),
+                .children(crumbs(app, section, palette)),
         )
         .child(trailing)
+}
+
+/// The breadcrumb after `Settings /`: the page, then on Projects the chosen project, the page
+/// pressable to go back to the list (`Settings / Projects / <name>`).
+fn crumbs(app: &App, section: SettingsSection, palette: &Palette) -> Vec<El> {
+    let current = |words: String| {
+        text(words)
+            .key("settings/breadcrumb/current")
+            .font(palette.ui(type_::BODY_MEDIUM))
+            .color(palette.foreground)
+            .truncate()
+            .min_w(0.0)
+    };
+    let project = (section == SettingsSection::Projects)
+        .then(|| live::scoped_project_label(app))
+        .flatten();
+    let Some(project) = project else {
+        return vec![current(section.label().to_owned())];
+    };
+    let back = text(section.label())
+        .key("settings/breadcrumb/projects")
+        .role("link")
+        .label("All projects")
+        .font(palette.ui(type_::BODY_MEDIUM))
+        .color(palette.muted)
+        .cursor(Cursor::Pointer)
+        .on_press(live::leave_project);
+    vec![
+        back,
+        text("/")
+            .font(palette.ui(type_::BODY))
+            .color(palette.icon_muted),
+        current(project),
+    ]
 }
 
 /// Why the last save failed, if it did (the web shows it as a toast).
@@ -504,6 +532,9 @@ fn open_menu(app: &App, palette: &Palette) -> Option<El> {
         return Some(menu);
     }
     if let Some(menu) = environments::menu(app, id, palette) {
+        return Some(menu);
+    }
+    if let Some(menu) = appearance::menu_for(app, id, palette) {
         return Some(menu);
     }
     sections::all()

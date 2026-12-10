@@ -404,6 +404,8 @@ pub struct SettingsModalState {
     pub providers: super::providers::ProvidersUi,
     /// Settings → Secrets' dialog, confirmation and revealed accounts.
     pub secrets: super::secrets::SecretsUi,
+    /// The shown page's list filter (Keybindings' and Archive's search).
+    pub filter: TextEdit,
 }
 
 impl SettingsModalState {
@@ -428,6 +430,7 @@ impl SettingsModalState {
         self.field_errors.clear();
         self.providers.reset();
         self.secrets = super::secrets::SecretsUi::default();
+        self.filter.clear();
     }
 }
 
@@ -481,6 +484,7 @@ impl App {
         ui.section = section;
         ui.menu = None;
         ui.highlight = None;
+        ui.filter.clear();
         match section {
             SettingsSection::Environments => {
                 self.send(UiCommand::DiscoverLive);

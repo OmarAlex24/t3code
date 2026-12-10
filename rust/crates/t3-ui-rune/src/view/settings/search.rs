@@ -95,7 +95,7 @@ pub fn search(query: &str, shown: impl Fn(&SearchItem) -> bool) -> Vec<&'static 
 
 /// Every setting the search finds (`SETTINGS_SEARCH_ITEMS`, for the pages this client draws),
 /// in the web's order.
-pub static ITEMS: [SearchItem; 159] = [
+pub static ITEMS: [SearchItem; 160] = [
     item(
         "storage-worktree-keep-when",
         "Keep worktrees with local changes",
@@ -221,25 +221,25 @@ pub static ITEMS: [SearchItem; 159] = [
         "interface-font",
         "Interface font",
         Appearance,
-        "typography family size system sans",
+        "typography family size system sans fontFamilySans Inter SF Pro custom",
     ),
     item(
         "prompt-font",
         "Prompt font",
         Appearance,
-        "typography family size composer input",
+        "typography family size composer input fontFamilyComposer mono custom",
     ),
     item(
         "code-font",
         "Code font",
         Appearance,
-        "typography family size monospace code blocks diffs file previews",
+        "typography family size monospace code blocks diffs file previews fontFamilyCode SF Mono JetBrains Mono Menlo",
     ),
     item(
         "terminal-font",
         "Terminal font",
         Appearance,
-        "typography family size monospace output",
+        "typography family size monospace output fontFamilyTerminal SF Mono JetBrains Mono Menlo",
     ),
     item(
         "separate-fonts",
@@ -473,7 +473,7 @@ pub static ITEMS: [SearchItem; 159] = [
     item(
         "compact-idle-threads",
         "Compact idle threads",
-        Threads,
+        Providers,
         "claude context compaction idle cache tokens usage summary resume",
     ),
     item(
@@ -738,6 +738,12 @@ pub static ITEMS: [SearchItem; 159] = [
         Providers,
         "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
     ),
+    item(
+        "provider-health-check-interval",
+        "Health check interval",
+        Providers,
+        "refresh availability versions auth state models background probes seconds off",
+    ),
     item("scheduled-tasks", "Scheduled tasks", ScheduledTasks, ""),
     item(
         "mcp-servers",
@@ -832,7 +838,7 @@ pub static ITEMS: [SearchItem; 159] = [
     ),
     item(
         "pull-request-links-open-in-app",
-        "Open pull requests in T3 Code",
+        "Open pull requests in R3",
         Diffs,
         "",
     ),

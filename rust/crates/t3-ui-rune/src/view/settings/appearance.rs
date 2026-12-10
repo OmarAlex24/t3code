@@ -1,14 +1,20 @@
 //! Settings → Appearance (`AppearanceSettingsPanel`): this window's light, dark or the system's
 //! as miniature windows, the theme library (the built-in themes, the theme files in
-//! `<state home>/themes` and those the server publishes), then the interface's contrast, widths
-//! and type sizes, all kept on this device.
+//! `<state home>/themes` and those the server publishes), then the interface's contrast and
+//! widths and the typography (`TypographySettings`: each font's family and size), all kept on
+//! this device.
 
-use rune::{Color, Cursor, El, Icon, Shadow, col, el, row, text};
-use rune_kit::Slider;
+use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, TextEdit, Tx, col, el, row, text};
+use rune_kit::{Slider, TextInput};
 use serde_json::json;
+use t3_client_runtime::settings::{
+    FontFamilyPreferences, read_font_families, sanitize_font_family,
+};
+use t3_client_runtime::wire::ServerSettings;
 
 use super::controls::{
-    Control, DESCRIPTION, Setting, grouped, highlighted, mono_chip, page, row_reset, rows, section,
+    Control, DESCRIPTION, Setting, grouped, highlighted, menu, menu_item, mono_chip, page,
+    row_reset, rows, section, select_trigger,
 };
 use super::state::{DeviceSettings, Scope};
 use crate::app::{App, ThemeChoice};
@@ -564,7 +570,7 @@ pub static CONTRAST: SliderSetting = SliderSetting {
 /// The typography sizes.
 pub static FONT_SIZES: [SliderSetting; 3] = [
     SliderSetting {
-        id: "interface-font",
+        id: "interface-font-size",
         key: "fontSizeInterface",
         title: "Interface font size",
         description: "Everything outside code blocks and the terminal.",
@@ -574,7 +580,7 @@ pub static FONT_SIZES: [SliderSetting; 3] = [
         unit: " px",
     },
     SliderSetting {
-        id: "code-font",
+        id: "code-font-size",
         key: "fontSizeCode",
         title: "Code font size",
         description: "Code blocks, diffs, and file previews.",
@@ -584,7 +590,7 @@ pub static FONT_SIZES: [SliderSetting; 3] = [
         unit: " px",
     },
     SliderSetting {
-        id: "terminal-font",
+        id: "terminal-font-size",
         key: "fontSizeTerminal",
         title: "Terminal font size",
         description: "Terminal output, independent from code blocks and diffs.",
@@ -594,6 +600,295 @@ pub static FONT_SIZES: [SliderSetting; 3] = [
         unit: " px",
     },
 ];
+
+/// `Prompt font size`: the composer's type (`fontSizePrompt`).
+pub static PROMPT_FONT_SIZE: SliderSetting = SliderSetting {
+    id: "prompt-font-size",
+    key: "fontSizePrompt",
+    title: "Prompt font size",
+    description: "Only the box you write prompts in.",
+    range: (12.0, 20.0),
+    step: 1.0,
+    default: 14.0,
+    unit: " px",
+};
+
+/// A family a font picker offers: the name saved (empty is the system's own) and its label.
+pub type FontChoice = (&'static str, &'static str);
+
+const SANS_FAMILIES: [FontChoice; 3] = [
+    ("", "System default"),
+    ("Inter", "Inter"),
+    ("SF Pro", "SF Pro"),
+];
+const MONO_FAMILIES: [FontChoice; 4] = [
+    ("", "System monospace"),
+    ("SF Mono", "SF Mono"),
+    ("JetBrains Mono", "JetBrains Mono"),
+    ("Menlo", "Menlo"),
+];
+const PROMPT_FAMILIES: [FontChoice; 6] = [
+    ("", "System default"),
+    ("Inter", "Inter"),
+    ("SF Pro", "SF Pro"),
+    ("SF Mono", "SF Mono"),
+    ("JetBrains Mono", "JetBrains Mono"),
+    ("Menlo", "Menlo"),
+];
+
+/// `FontFamilySettingsRow`: one font's family on this device, beside its size.
+#[derive(Debug)]
+pub struct FontSetting {
+    /// Its search id, which keys its row and its family's menu.
+    pub id: &'static str,
+    /// Its title.
+    pub title: &'static str,
+    /// What it sets.
+    pub description: &'static str,
+    /// The family's settings key (`fontFamilySans`, `fontFamilyCode`, ...).
+    pub family_key: &'static str,
+    /// The families its picker offers.
+    pub families: &'static [FontChoice],
+    /// The text field a custom family is typed in.
+    pub field: &'static str,
+    /// Its size.
+    pub size: &'static SliderSetting,
+}
+
+impl FontSetting {
+    /// Its family in `families`: empty for the system's own.
+    #[must_use]
+    pub fn family<'a>(&self, families: &'a FontFamilyPreferences) -> &'a str {
+        match self.family_key {
+            "fontFamilyCode" => &families.code,
+            "fontFamilyComposer" => &families.composer,
+            "fontFamilyTerminal" => &families.terminal,
+            _ => &families.sans,
+        }
+    }
+
+    /// The family's label: its preset's, else the name as typed.
+    fn family_label(&self, family: &str) -> String {
+        self.families
+            .iter()
+            .find(|(value, _)| *value == family)
+            .map_or_else(|| family.to_owned(), |(_, label)| (*label).to_owned())
+    }
+}
+
+/// The typography rows (`FontSettingsGroup`): interface, prompt, code and terminal.
+pub static FONTS: [FontSetting; 4] = [
+    FontSetting {
+        id: "interface-font",
+        title: "Interface font",
+        description: "Everything outside code blocks and the terminal.",
+        family_key: "fontFamilySans",
+        families: &SANS_FAMILIES,
+        field: "interface-font-family",
+        size: &FONT_SIZES[0],
+    },
+    FontSetting {
+        id: "prompt-font",
+        title: "Prompt font",
+        description: "Only the box you write prompts in. Mono works well here.",
+        family_key: "fontFamilyComposer",
+        families: &PROMPT_FAMILIES,
+        field: "prompt-font-family",
+        size: &PROMPT_FONT_SIZE,
+    },
+    FontSetting {
+        id: "code-font",
+        title: "Code font",
+        description: "Code blocks, diffs, and file previews.",
+        family_key: "fontFamilyCode",
+        families: &MONO_FAMILIES,
+        field: "code-font-family",
+        size: &FONT_SIZES[1],
+    },
+    FontSetting {
+        id: "terminal-font",
+        title: "Terminal font",
+        description: "Terminal output, independent from code blocks and diffs.",
+        family_key: "fontFamilyTerminal",
+        families: &MONO_FAMILIES,
+        field: "terminal-font-family",
+        size: &FONT_SIZES[2],
+    },
+];
+
+/// The font families this device saved, sanitized as the server's are (`read_font_families`):
+/// an overlong or control-laden name reads as the system default.
+#[must_use]
+pub fn font_families(device: &DeviceSettings) -> FontFamilyPreferences {
+    let family = |key: &str| device.get(key, &json!(""));
+    let saved = json!({
+        "fontFamilySans": family("fontFamilySans"),
+        "fontFamilyCode": family("fontFamilyCode"),
+        "fontFamilyComposer": family("fontFamilyComposer"),
+        "fontFamilyTerminal": family("fontFamilyTerminal"),
+    });
+    read_font_families(&serde_json::from_value::<ServerSettings>(saved).unwrap_or_default())
+}
+
+impl App {
+    /// Saves `font`'s family on this device; an unusable name saves the system default.
+    fn set_font_family(&mut self, font: &'static FontSetting, family: &str) {
+        self.settings_ui.fields.remove(font.field);
+        let family = sanitize_font_family(family);
+        self.set_setting(font.family_key, Scope::Device, json!(family), &json!(""));
+    }
+
+    /// Saves the custom family typed for `font` (Enter, or leaving the field).
+    fn commit_font_family(&mut self, font: &'static FontSetting) {
+        if let Some(edit) = self.settings_ui.fields.get(font.field) {
+            let typed = edit.text.clone();
+            self.set_font_family(font, &typed);
+        }
+    }
+}
+
+/// A font's row: its family (a preset, or `Custom…` typed in place) and its size, with a reset
+/// while either differs from its default.
+fn font_row(app: &App, font: &'static FontSetting, palette: &Palette) -> El {
+    let families = font_families(&app.settings_ui.device);
+    let family = font.family(&families).to_owned();
+    let size = font.size.value(app);
+    let family_control = match app.settings_ui.fields.get(font.field) {
+        Some(edit) => {
+            let input = TextInput::new(edit)
+                .placeholder(font.families[0].1)
+                .label(format!("{} family", font.title))
+                .width(Some(176.0))
+                .height(metrics::CONTROL_HEIGHT_SM)
+                .spellcheck(false)
+                .on_edit(move |app: &mut App| app.settings_ui.fields.entry(font.field).or_default())
+                .on_submit(move |app: &mut App, _: &mut Tx| app.commit_font_family(font))
+                .on_key(move |app: &mut App, event: &KeyEvent, _: &mut Tx| {
+                    if event.key == Key::Escape {
+                        app.settings_ui.fields.remove(font.field);
+                        return true;
+                    }
+                    false
+                })
+                .build(&palette.kit());
+            el().key(format!("settings/{}/field", font.id))
+                .on_focus_within_change(move |app: &mut App, focused, _: &mut Tx| {
+                    if !focused {
+                        app.commit_font_family(font);
+                    }
+                })
+                .child(input)
+        }
+        None => select_trigger(
+            font.id,
+            &format!("{} family", font.title),
+            &font.family_label(&family),
+            176.0,
+            app,
+            palette,
+        ),
+    };
+    let control = row()
+        .gap(8.0)
+        .center_y()
+        .child(family_control)
+        .child(select_trigger(
+            font.size.id,
+            font.size.title,
+            &format!("{size:.0}{}", font.size.unit),
+            88.0,
+            app,
+            palette,
+        ));
+    let changed = !family.is_empty() || (size - font.size.default).abs() > f32::EPSILON;
+    let reset = changed.then(|| {
+        super::controls::reset_button(
+            &format!("settings/{}/reset", font.id),
+            &format!("Reset {} to default", font.title.to_lowercase()),
+            palette,
+        )
+        .on_press(move |app: &mut App| {
+            app.settings_ui.fields.remove(font.field);
+            app.set_setting(font.family_key, Scope::Device, json!(""), &json!(""));
+            let default = json!(font.size.default);
+            app.set_setting(font.size.key, Scope::Device, default.clone(), &default);
+        })
+    });
+    highlighted(
+        app,
+        font.id,
+        row_reset(
+            format!("settings/row/{}", font.id),
+            font.title,
+            reset,
+            font.description,
+            Some(control),
+            palette,
+        ),
+        palette,
+    )
+}
+
+/// The menu `id` opens on Appearance: a font's families, or its sizes.
+pub fn menu_for(app: &App, id: &'static str, palette: &Palette) -> Option<El> {
+    if let Some(font) = FONTS.iter().find(|font| font.id == id) {
+        let families = font_families(&app.settings_ui.device);
+        let current = font.family(&families).to_owned();
+        let custom = !font.families.iter().any(|(value, _)| *value == current);
+        let mut items: Vec<El> = font
+            .families
+            .iter()
+            .map(|&(value, label)| {
+                menu_item(
+                    format!(
+                        "settings/{id}/{}",
+                        if value.is_empty() { "default" } else { value }
+                    ),
+                    label,
+                    value == current,
+                    palette,
+                )
+                .on_press(move |app: &mut App| app.set_font_family(font, value))
+            })
+            .collect();
+        items.push(
+            menu_item(format!("settings/{id}/custom"), "Custom…", custom, palette).on_press(
+                move |app: &mut App| {
+                    let current = font
+                        .family(&font_families(&app.settings_ui.device))
+                        .to_owned();
+                    app.settings_ui.menu = None;
+                    app.settings_ui
+                        .fields
+                        .insert(font.field, TextEdit::new(current));
+                },
+            ),
+        );
+        return Some(menu(id, 176.0, items, palette));
+    }
+    let size = FONTS
+        .iter()
+        .map(|font| font.size)
+        .find(|size| size.id == id)?;
+    let current = size.value(app);
+    let items = (0u8..=32)
+        .map(|offset| size.range.0 + f32::from(offset) * size.step)
+        .take_while(|points| *points <= size.range.1)
+        .map(|points| {
+            menu_item(
+                format!("settings/{id}/{points:.0}"),
+                &format!("{points:.0}{}", size.unit),
+                (current - points).abs() < f32::EPSILON,
+                palette,
+            )
+            .on_press(move |app: &mut App| {
+                let default = json!(size.default);
+                app.set_setting(size.key, Scope::Device, json!(points), &default);
+            })
+        })
+        .collect();
+    Some(menu(id, 88.0, items, palette))
+}
 
 /// A slider setting's row: the value in a chip, the slider beside it (`sm:w-52`).
 fn slider_row(app: &App, setting: &'static SliderSetting, palette: &Palette) -> El {
@@ -744,15 +1039,114 @@ pub fn appearance(app: &App, palette: &Palette, window_width: f32) -> El {
         grouped("Interface", interface, palette),
         grouped(
             "Typography",
-            FONT_SIZES
+            FONTS
                 .iter()
-                .map(|setting| slider_row(app, setting, palette))
+                .map(|font| font_row(app, font, palette))
                 .collect(),
             palette,
         ),
-        text("Sizes and contrast are kept on this device.")
+        text("Fonts, sizes and contrast are kept on this device.")
             .font(palette.ui(DESCRIPTION))
             .color(palette.muted)
             .px(16.0),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Runtime, TextEdit};
+    use serde_json::json;
+
+    use super::{FONTS, font_families};
+    use crate::app::App;
+    use crate::view::settings::SettingsSection;
+    use crate::view::settings::providers::tests::open;
+    use crate::view::settings::state::DeviceSettings;
+
+    fn settle(runtime: &mut Runtime<App>) {
+        for _ in 0..30 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+
+    fn saved(runtime: &Runtime<App>, key: &str) -> serde_json::Value {
+        runtime.state.settings_ui.device.get(key, &json!(""))
+    }
+
+    #[test]
+    fn font_families_read_the_four_keys_and_drop_unusable_names() {
+        let keys: Vec<&str> = FONTS.iter().map(|font| font.family_key).collect();
+        assert_eq!(
+            keys,
+            [
+                "fontFamilySans",
+                "fontFamilyComposer",
+                "fontFamilyCode",
+                "fontFamilyTerminal"
+            ]
+        );
+        let mut device = DeviceSettings::default();
+        device.set("fontFamilySans", json!("  Inter  "), &json!(""));
+        device.set("fontFamilyCode", json!("Bad\u{7}Mono"), &json!(""));
+        device.set("fontFamilyTerminal", json!("x".repeat(201)), &json!(""));
+        let families = font_families(&device);
+        assert_eq!(families.sans, "Inter");
+        assert_eq!(
+            families.code, "",
+            "a control character reads as the default"
+        );
+        assert_eq!(
+            families.terminal, "",
+            "an overlong name reads as the default"
+        );
+        assert_eq!(families.composer, "");
+    }
+
+    #[test]
+    fn typography_picks_a_preset_a_custom_family_and_a_size_then_resets() {
+        let (mut runtime, _commands) = open((1440.0, 900.0), false);
+        runtime.update(|app, _| app.open_settings_section(SettingsSection::Appearance));
+        runtime.update(|_, tx| tx.scroll_into_view("settings/row/terminal-font"));
+        settle(&mut runtime);
+        for font in &FONTS {
+            assert!(
+                runtime
+                    .presented(&format!("settings/row/{}", font.id))
+                    .is_some(),
+                "{}",
+                font.id
+            );
+        }
+        runtime.click("settings/code-font");
+        settle(&mut runtime);
+        runtime.click("settings/code-font/JetBrains Mono");
+        settle(&mut runtime);
+        assert_eq!(saved(&runtime, "fontFamilyCode"), json!("JetBrains Mono"));
+        runtime.click("settings/interface-font");
+        settle(&mut runtime);
+        runtime.click("settings/interface-font/custom");
+        settle(&mut runtime);
+        assert!(runtime.presented("settings/interface-font/field").is_some());
+        runtime.update(|app, _| {
+            app.settings_ui
+                .fields
+                .insert("interface-font-family", TextEdit::new("  Iosevka  "));
+            app.commit_font_family(&FONTS[0]);
+        });
+        settle(&mut runtime);
+        assert_eq!(saved(&runtime, "fontFamilySans"), json!("Iosevka"));
+        assert!(runtime.presented("settings/interface-font/field").is_none());
+        runtime.click("settings/terminal-font-size");
+        settle(&mut runtime);
+        runtime.click("settings/terminal-font-size/15");
+        settle(&mut runtime);
+        assert_eq!(saved(&runtime, "fontSizeTerminal"), json!(15.0));
+        runtime.click("settings/code-font/reset");
+        settle(&mut runtime);
+        assert_eq!(
+            saved(&runtime, "fontFamilyCode"),
+            json!(""),
+            "back to the default"
+        );
+    }
 }

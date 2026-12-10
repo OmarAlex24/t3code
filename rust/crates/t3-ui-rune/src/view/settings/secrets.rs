@@ -265,7 +265,7 @@ pub fn page_body(app: &App, palette: &Palette) -> El {
             None,
             group(
                 vec![note(
-                    format!("Update T3 Code on {environment} to manage its secret providers."),
+                    format!("Update the server on {environment} to manage its secret providers."),
                     palette,
                 )],
                 palette,

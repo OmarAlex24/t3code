@@ -28,7 +28,7 @@ pub static THREAD_NOTIFICATIONS: Setting = Setting {
     key: "notificationMode",
     title: "Thread notifications",
     description: "System alerts when a thread finishes, fails, or needs input or approval. \
-                  Applies to this device while T3 Code is open.",
+                  Applies to this device while R3 is open.",
     scope: Scope::Device,
     control: Control::Select("off", &NOTIFICATION_MODES, 224.0),
 };

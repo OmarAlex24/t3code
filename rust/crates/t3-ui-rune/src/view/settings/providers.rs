@@ -78,6 +78,8 @@ pub struct ProvidersUi {
     pub fields: HashMap<String, TextEdit>,
     /// The project the scope sentence names; `None` is All projects.
     pub scope_project: Option<String>,
+    /// Whether a page spanning environments names the window's own instead of All environments.
+    pub scope_environment: bool,
     /// The instance whose reset or removal waits for a confirmation.
     pub confirm_reset: Option<String>,
     /// The usage source whose removal waits for a confirmation.
@@ -91,9 +93,9 @@ pub struct ProvidersUi {
 impl ProvidersUi {
     /// Back to the list's first instance, nothing typed or waiting.
     pub fn reset(&mut self) {
-        let scope = self.scope_project.take();
         *self = Self {
-            scope_project: scope,
+            scope_project: self.scope_project.take(),
+            scope_environment: self.scope_environment,
             ..Self::default()
         };
     }
@@ -412,8 +414,14 @@ fn environment(app: &App) -> (String, bool) {
     (app.vm.environment_label.clone(), local)
 }
 
-/// `SettingsScopeSentence`: `Applying settings for [project] on [environment]`. One environment
-/// is in reach of this window, so the sentence names it (`selectSingleEnvironmentScope`).
+/// Whether the shown page spans environments: Providers keeps to one (`singleEnvironment`), so
+/// its sentence always names the window's.
+fn spans_environments(app: &App) -> bool {
+    app.settings_ui.section != super::SettingsSection::Providers
+}
+
+/// `SettingsScopeSentence`: `Applying settings for [project] on [environment]`, or `across [All
+/// environments]` on a page that spans them until the window's environment is picked.
 pub fn scope_sentence(app: &App, palette: &Palette) -> El {
     let project = app
         .settings_ui
@@ -430,6 +438,28 @@ pub fn scope_sentence(app: &App, palette: &Palette) -> El {
             .font(palette.ui(type_::BODY))
             .color(palette.muted)
     };
+    let across = spans_environments(app) && !app.settings_ui.providers.scope_environment;
+    let environment_pill = if across {
+        scope_pill(
+            SCOPE_ENVIRONMENT_MENU,
+            "Environment scope",
+            None,
+            super::live::ALL_ENVIRONMENTS,
+            palette,
+        )
+    } else {
+        scope_pill(
+            SCOPE_ENVIRONMENT_MENU,
+            "Environment scope",
+            Some(glyph(
+                if local { &LAPTOP } else { &SERVER },
+                14.0,
+                palette.icon_muted,
+            )),
+            &environment,
+            palette,
+        )
+    };
     row()
         .key("settings/scope")
         .w_full()
@@ -444,18 +474,8 @@ pub fn scope_sentence(app: &App, palette: &Palette) -> El {
             project.as_deref().unwrap_or("All projects"),
             palette,
         ))
-        .child(words("on"))
-        .child(scope_pill(
-            SCOPE_ENVIRONMENT_MENU,
-            "Environment scope",
-            Some(glyph(
-                if local { &LAPTOP } else { &SERVER },
-                14.0,
-                palette.icon_muted,
-            )),
-            &environment,
-            palette,
-        ))
+        .child(words(if across { "across" } else { "on" }))
+        .child(environment_pill)
 }
 
 /// A ghost `size="xs"` button in the muted ink (`ghost-muted`): an optional icon and words.
@@ -1924,6 +1944,8 @@ pub fn providers(app: &App, palette: &Palette, window: (f32, f32)) -> El {
             .child(providers_header(app, palette))
             .child(providers_card(app, &rows, height, palette)),
         usage_providers(app, palette),
+        controls::section("Advanced", None, advanced::body(app, palette), palette)
+            .key("settings/row/providers-advanced"),
     ])
 }
 
@@ -1933,14 +1955,36 @@ pub fn menu(app: &App, id: &'static str, palette: &Palette) -> Option<El> {
         SCOPE_PROJECT_MENU => project_scope_menu(app, palette),
         SCOPE_ENVIRONMENT_MENU => {
             let (environment, _) = environment(app);
-            let current = menu_item(
-                "settings/scope-environment/current".to_owned(),
-                &environment,
-                true,
-                palette,
-            )
-            .on_press(App::close_settings_menu);
-            menu_aligned(id, 288.0, vec![current], Align::Start, palette)
+            let spanning = spans_environments(app);
+            let pinned = !spanning || app.settings_ui.providers.scope_environment;
+            let pick = |pin: bool| {
+                move |app: &mut App| {
+                    app.settings_ui.providers.scope_environment = pin;
+                    app.settings_ui.menu = None;
+                }
+            };
+            let mut items = Vec::new();
+            if spanning {
+                items.push(
+                    menu_item(
+                        "settings/scope-environment/all".to_owned(),
+                        super::live::ALL_ENVIRONMENTS,
+                        !pinned,
+                        palette,
+                    )
+                    .on_press(pick(false)),
+                );
+            }
+            items.push(
+                menu_item(
+                    "settings/scope-environment/current".to_owned(),
+                    &environment,
+                    pinned,
+                    palette,
+                )
+                .on_press(pick(true)),
+            );
+            menu_aligned(id, 288.0, items, Align::Start, palette)
         }
         ADD_PROVIDER_MENU | ADD_PROVIDER_ROW_MENU => {
             let items = model::PROVIDER_DRIVERS
@@ -2040,5 +2084,6 @@ fn field_select_menu(app: &App, id: &'static str, palette: &Palette) -> Option<E
     Some(menu_aligned(id, FIELD_WIDTH, items, Align::End, palette))
 }
 
+mod advanced;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
