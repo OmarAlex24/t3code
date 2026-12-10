@@ -72,21 +72,38 @@ fn send_button(app: &App, palette: &Palette) -> El {
         .size(32.0, 32.0)
         .radius(16.0)
         .center();
-    if !app.can_send() {
-        return send
+    let enabled = app.can_send();
+    let send = round_action(send, enabled, glyph_icon, palette);
+    if enabled {
+        send.on_press(App::submit)
+    } else {
+        send
+    }
+}
+
+/// A round primary action's chrome (`--message-action`): the primary fill while it can act,
+/// else a disabled `foreground/12` well.
+pub(crate) fn round_action(
+    control: El,
+    enabled: bool,
+    glyph_icon: &'static rune::Icon,
+    palette: &Palette,
+) -> El {
+    if !enabled {
+        return control
             .fill(palette.foreground.alpha(0.12))
             .disabled(true)
             .cursor(Cursor::NotAllowed)
             .child(glyph(glyph_icon, 16.0, palette.muted));
     }
-    send.fill(palette.primary)
+    control
+        .fill(palette.primary)
         .hover_fill(palette.primary_hover)
         .hover_motion(TRANSITION, TRANSITION)
         .press_scale(0.97)
         .press_motion(TRANSITION, TRANSITION)
         .shadow(1.0, 2.0, palette.primary.alpha(0.24))
         .cursor(Cursor::Pointer)
-        .on_press(App::submit)
         .child(glyph(glyph_icon, 16.0, palette.primary_foreground))
 }
 
@@ -247,7 +264,7 @@ fn attachment_strip(app: &App, palette: &Palette) -> Option<El> {
 }
 
 /// `--chat-composer-outline`: black at 8% on light, white at 5% on dark.
-fn outline(palette: &Palette) -> Color {
+pub(crate) fn outline(palette: &Palette) -> Color {
     if palette.dark {
         Color::WHITE.alpha(0.05)
     } else {

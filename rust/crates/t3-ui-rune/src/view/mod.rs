@@ -3,6 +3,7 @@
 pub mod composer;
 pub mod composer_mentions;
 pub mod diff;
+pub mod files_surface;
 pub mod git_panel;
 pub mod inspector;
 pub mod issues_panel;
@@ -14,8 +15,10 @@ pub mod model_picker;
 pub mod onboarding;
 pub mod overlays;
 pub mod parts;
+pub mod project_script;
 pub mod pull_requests_panel;
 pub mod settings;
+pub mod side_chat;
 pub mod sidebar;
 pub mod stage_backdrop;
 pub mod surfaces;
@@ -112,6 +115,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         Overlay::AddProject => layers.push(overlays::add_project(app, &palette)),
         Overlay::Usage => layers.extend(usage_modal::modal(app, &palette, (width, height))),
         Overlay::BackgroundWork => layers.extend(overlays::background_work(app, &palette, height)),
+        Overlay::ProjectScript => layers.extend(project_script::dialog(app, &palette, height)),
     }
     if let Some(toast) = overlays::notice(app, &palette) {
         layers.push(toast);

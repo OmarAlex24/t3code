@@ -1856,10 +1856,45 @@ fn suffix_tail(suffix: &EffortSuffix, ink: Color, palette: &Palette) -> Option<E
 /// The model trigger (`ProviderModelPicker`'s `ComposerControl`): the provider's mark, the
 /// model's short name and its effort suffix; no chrome until hovered or open.
 pub fn trigger(app: &App, enabled: bool, palette: &Palette) -> El {
+    let open = app.overlay == Overlay::ModelPicker;
+    let mut control = model_chip(
+        app,
+        app.vm.composer.model.as_ref(),
+        "composer/model",
+        open,
+        palette,
+    );
+    if !enabled {
+        return control
+            .opacity(0.64)
+            .disabled(true)
+            .cursor(Cursor::NotAllowed);
+    }
+    control = interactive(
+        control
+            .hover_fill(palette.accent)
+            .press_fill(palette.accent),
+    )
+    .on_press(|app: &mut App| app.toggle_overlay(Overlay::ModelPicker));
+    if open {
+        control = control.fill(palette.accent);
+    }
+    control
+}
+
+/// The trigger's face for `active` (a side chat's model too): the provider's mark, the model's
+/// short name and its effort suffix, keyed `key`; `open` while its picker shows.
+pub fn model_chip(
+    app: &App,
+    active: Option<&ModelSelection>,
+    key: &str,
+    open: bool,
+    palette: &Palette,
+) -> El {
     let catalog = Catalog {
         providers: &app.vm.settings.providers,
         favorites: &[],
-        active: app.vm.composer.model.as_ref(),
+        active,
     };
     let resolved = catalog.active.and_then(|active| catalog.resolve(active));
     let selections = catalog.active.and_then(|active| active.options.as_ref());
@@ -1876,10 +1911,9 @@ pub fn trigger(app: &App, enabled: bool, palette: &Palette) -> El {
     let suffix = resolved
         .map(|(_, model)| EffortSuffix::of(model, selections))
         .unwrap_or_default();
-    let open = app.overlay == Overlay::ModelPicker;
     let detail = suffix.detail();
     let mut control = row()
-        .key("composer/model")
+        .key(key.to_owned())
         .role("button")
         .label(if detail.is_empty() {
             name.clone()
@@ -1923,23 +1957,7 @@ pub fn trigger(app: &App, enabled: bool, palette: &Palette) -> El {
     } else {
         palette.muted
     };
-    control = control.children(suffix_tail(&suffix, suffix_ink, palette));
-    if !enabled {
-        return control
-            .opacity(0.64)
-            .disabled(true)
-            .cursor(Cursor::NotAllowed);
-    }
-    control = interactive(
-        control
-            .hover_fill(palette.accent)
-            .press_fill(palette.accent),
-    )
-    .on_press(|app: &mut App| app.toggle_overlay(Overlay::ModelPicker));
-    if open {
-        control = control.fill(palette.accent);
-    }
-    control
+    control.children(suffix_tail(&suffix, suffix_ink, palette))
 }
 
 /// The starred models, once the settings arrived.

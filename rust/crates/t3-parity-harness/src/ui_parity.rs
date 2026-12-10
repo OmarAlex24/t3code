@@ -46,11 +46,19 @@ pub enum UiParityScenarioId {
     ChatDetailsLinkedPrs,
     /// Six pasted images in the composer's strip with their inline chips.
     ComposerMultiAttachments,
+    /// The right split pane's Files surface: the explorer beside a highlighted Rust file.
+    SurfaceFiles,
+    /// The right split pane's Side chat surface: a side conversation and its own composer.
+    SurfaceSideChat,
+    /// Settings → Secrets with two 1Password providers.
+    SettingsSecrets,
+    /// `Add Action` (`+ Add project script`) open over the chat and its details card.
+    ProjectScriptModal,
 }
 
 impl UiParityScenarioId {
     /// Every scenario, in export order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 20] = [
         Self::ChatRichMarkdown,
         Self::ChatActiveTurn,
         Self::ChatComposerImageChips,
@@ -67,6 +75,10 @@ impl UiParityScenarioId {
         Self::SurfacePickerSplit,
         Self::ChatDetailsLinkedPrs,
         Self::ComposerMultiAttachments,
+        Self::SurfaceFiles,
+        Self::SurfaceSideChat,
+        Self::SettingsSecrets,
+        Self::ProjectScriptModal,
     ];
 
     /// The kebab-case id, as serialized and used in file names.
@@ -88,6 +100,10 @@ impl UiParityScenarioId {
             Self::SurfacePickerSplit => "surface-picker-split",
             Self::ChatDetailsLinkedPrs => "chat-details-linked-prs",
             Self::ComposerMultiAttachments => "composer-multi-attachments",
+            Self::SurfaceFiles => "surface-files",
+            Self::SurfaceSideChat => "surface-side-chat",
+            Self::SettingsSecrets => "settings-secrets",
+            Self::ProjectScriptModal => "project-script-modal",
         }
     }
 

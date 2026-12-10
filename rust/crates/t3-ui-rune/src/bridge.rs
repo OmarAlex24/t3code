@@ -637,6 +637,10 @@ fn refuse_offline(store: &StoreHandle, command: &UiCommand) {
         read.refuse("Not connected to the server yet; try again once it is live.");
         return;
     }
+    // The window asks again once it is live.
+    if matches!(command, UiCommand::WatchSideChat { .. }) {
+        return;
+    }
     store.update(|state| {
         state.push_notice(
             NoticeTone::Error,
@@ -649,6 +653,11 @@ fn refuse_offline(store: &StoreHandle, command: &UiCommand) {
         }
         UiCommand::CreateThread { thread_id, .. } => {
             store.update(|state| state.fail_thread_create(thread_id));
+        }
+        UiCommand::ForkSideChat {
+            target_thread_id, ..
+        } => {
+            store.update(|state| state.fail_side_chat(target_thread_id));
         }
         UiCommand::Git { cwd, .. } => store.update(|state| {
             state.push_vcs_outcome(VcsOutcome {
@@ -685,6 +694,12 @@ struct Open {
     terminals: HashMap<String, tokio::task::JoinHandle<()>>,
     /// The drawer's last size, so a reopened terminal starts at it.
     size: Option<(u16, u16)>,
+    /// The side chat shown beside the open thread, its projection kept loaded the same way.
+    side_chat: Option<String>,
+    /// The sequence the side chat's projection was loaded at.
+    side_loaded: Option<u64>,
+    /// The sequence its projection last failed to load at.
+    side_failed: Option<u64>,
 }
 
 fn notice(store: &StoreHandle, what: &str, error: &ClientError) {
@@ -729,6 +744,9 @@ async fn serve(
                         }
                     }
                     UiCommand::DiscoverLive => discover_live(store),
+                    UiCommand::WatchSideChat { thread_id } => {
+                        watch_side_chat(handle, store, &mut open, thread_id).await;
+                    }
                     UiCommand::Reconnect if local => return Some(Switch::Restart),
                     command => command_step(handle, store, &mut open, &writes, command).await,
                 }
@@ -742,11 +760,14 @@ async fn serve(
                 }
                 open.loaded_sequence = None;
                 open.failed_sequence = None;
+                open.side_loaded = None;
+                open.side_failed = None;
                 favicons.follow(handle.client().as_ref());
                 if let Some(client) = handle.client() {
                     // A pairing saves its session as it connects; a followed server moved it.
                     saved.show(store);
                     refresh_open(&client, store, &mut open).await;
+                    refresh_side_chat(&client, store, &mut open).await;
                     if let Some((thread_id, cwd)) = open.drawer.clone()
                         && let Some(observer) =
                             open_terminal(&client, store, &thread_id, cwd, open.size).await
@@ -761,6 +782,7 @@ async fn serve(
                 }
                 let Some(client) = handle.client() else { continue };
                 refresh_open(&client, store, &mut open).await;
+                refresh_side_chat(&client, store, &mut open).await;
                 if store.read(ClientStore::archive_stale)
                     && archive_load.as_ref().is_none_or(tokio::task::JoinHandle::is_finished)
                 {
@@ -1181,6 +1203,16 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
 /// The other requests, each in the background; a failure the user should see is a notice.
 fn request(client: &T3Client, store: &StoreHandle, command_id: String, command: UiCommand) {
     match command {
+        UiCommand::ForkSideChat {
+            source_thread_id,
+            target_thread_id,
+        } => fork_side_chat(
+            client,
+            store,
+            &command_id,
+            &source_thread_id,
+            target_thread_id,
+        ),
         UiCommand::AddProject {
             project_id,
             title,
@@ -1462,6 +1494,70 @@ fn spawn_terminal_writer(
         }
     });
     writes
+}
+
+/// `forkSideChat` in the background; a refusal drops the side chat the window waits on.
+fn fork_side_chat(
+    client: &T3Client,
+    store: &StoreHandle,
+    command_id: &str,
+    source_thread_id: &str,
+    target_thread_id: String,
+) {
+    let wire = commands::thread_fork_side_chat(command_id, source_thread_id, &target_thread_id);
+    let (client, store) = (client.clone(), store.clone());
+    tokio::spawn(async move {
+        if let Err(error) = client.dispatch_command(wire).await {
+            store.update(|state| state.fail_side_chat(&target_thread_id));
+            notice(&store, "Could not start a side chat", &error);
+        }
+    });
+}
+
+/// Follows the side chat the window shows; kept while offline too, so a reconnect loads it.
+async fn watch_side_chat(
+    handle: &SessionHandle,
+    store: &StoreHandle,
+    open: &mut Open,
+    thread_id: Option<String>,
+) {
+    open.side_loaded = None;
+    open.side_failed = None;
+    open.side_chat = thread_id;
+    if let Some(client) = handle.client() {
+        refresh_side_chat(&client, store, open).await;
+    }
+}
+
+/// Reloads the side chat's projection when a shell delta at a newer sequence touched it, as
+/// [`refresh_open`] does the open thread's.
+async fn refresh_side_chat(client: &T3Client, store: &StoreHandle, open: &mut Open) {
+    let Some(thread_id) = open.side_chat.clone() else {
+        return;
+    };
+    let Some(sequence) = store.read(|state| {
+        state
+            .thread_sequence(&thread_id)
+            .or_else(|| state.thread_or_archived(&thread_id).map(|_| 0))
+    }) else {
+        return;
+    };
+    let reached = |at: Option<u64>| at.is_some_and(|at| at >= sequence);
+    if reached(open.side_loaded) || reached(open.side_failed) {
+        return;
+    }
+    store.update(|state| state.clear_projection_error(&thread_id));
+    match sync::load_projection(client, store, &thread_id).await {
+        Ok(()) => {
+            open.side_loaded = Some(sequence);
+            open.side_failed = None;
+        }
+        Err(error) => {
+            tracing::warn!(%error, thread_id, "side chat snapshot load failed");
+            open.side_failed = Some(sequence);
+            store.update(|state| state.set_projection_error(&thread_id, error.to_string()));
+        }
+    }
 }
 
 /// Reloads the open thread's projection when a shell delta at a newer sequence touched it; the

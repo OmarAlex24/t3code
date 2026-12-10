@@ -6,14 +6,16 @@ fixed or tracked, and a tracked gap that closes must be removed.
 
 ## Scenarios
 
-Sixteen scenarios, each rendered in light and dark at 1440x900 from offline fixtures (no server):
+Twenty scenarios, each rendered in light and dark at 1440x900 from offline fixtures (no server):
 `chat-rich-markdown`, `chat-active-turn`, `chat-composer-image-chips`, `settings-general`,
-`settings-providers`, `settings-environments-map`, `issues-split`, `pull-requests-split`,
-`chat-attachments-collage`, `sidebar-populated`, `command-palette`, `usage-modal`, and four from
-dogfooding against Nightly on the Horizon fixture (28 linked pull requests, three previous agents):
-`sidebar-hover-preview`, `surface-picker-split`, `chat-details-linked-prs`,
+`settings-providers`, `settings-environments-map`, `settings-secrets`, `issues-split`,
+`pull-requests-split`, `chat-attachments-collage`, `sidebar-populated`, `command-palette`,
+`usage-modal`, and seven from dogfooding against Nightly on the Horizon fixture (28 linked pull
+requests, three previous agents): `sidebar-hover-preview`, `surface-picker-split`,
+`surface-files`, `surface-side-chat`, `chat-details-linked-prs`, `project-script-modal`,
 `composer-multi-attachments`. `tests/nightly_behavior_parity.rs` in `t3-ui-rune` drives the same
-fixture through the workflows (per-thread drafts, the hover card's glide, the split pane, pasting).
+fixture through the workflows (per-thread drafts and split panes, the hover card's glide, the
+Files and Side chat surfaces, Settings → Secrets, the project script dialog, pasting).
 
 ## Run
 
@@ -55,8 +57,9 @@ Each scenario in `rust/parity/nightly_baselines.json` declares its checks. Check
 `audit_nightly_surface_parity.py` reads Nightly's TypeScript (`apps/web/src`, `packages/*/src`)
 and fails, naming what is missing, when the Rust shell lacks a structure Nightly ships: the split
 pane's surfaces and their keys, every Settings navigation page and its label, the details card's
-sections and the sidebar's primitives. `--self-test` plants a missing surface, section and page in
-a scratch copy and proves each fails. Audit a newer Nightly than this checkout carries with
+sections and the sidebar's primitives. It also fails when a surface or dialog falls back to the
+stub it replaced (`STUB_CHECKS`), or the split pane's state stops being kept per thread.
+`--self-test` plants each kind of drift in a scratch copy and proves it fails. Audit a newer Nightly than this checkout carries with
 `NIGHTLY_ROOT=/path/to/t3code ./rust/scripts/ui-parity/run_all.sh`. Its `EXPECTED_GAPS` are strict
 like the xfail manifest: a gap that closes must be removed.
 

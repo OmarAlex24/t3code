@@ -55,6 +55,8 @@ pub enum SettingsSection {
     Environments,
     /// Who can reach this server.
     Access,
+    /// The secret providers provider variables read from.
+    Secrets,
     /// Updates, background activity and diagnostics.
     Maintenance,
     /// Experiments.
@@ -67,7 +69,7 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Every page, in navigation order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::General,
         Self::Appearance,
         Self::Chat,
@@ -86,6 +88,7 @@ impl SettingsSection {
         Self::Worktrees,
         Self::Environments,
         Self::Access,
+        Self::Secrets,
         Self::Maintenance,
         Self::Labs,
         Self::About,
@@ -114,6 +117,7 @@ impl SettingsSection {
             Self::Worktrees => "Worktrees",
             Self::Environments => "Environments",
             Self::Access => "Sharing & access",
+            Self::Secrets => "Secrets",
             Self::Maintenance => "Maintenance",
             Self::Labs => "Labs",
             Self::About => "About",
@@ -149,6 +153,7 @@ impl SettingsSection {
             Self::Worktrees => "worktrees",
             Self::Environments => "connections",
             Self::Access => "access",
+            Self::Secrets => "secrets",
             Self::Maintenance => "maintenance",
             Self::Labs => "labs",
             Self::About => "about",
@@ -178,6 +183,7 @@ impl SettingsSection {
             Self::Worktrees => &icons::FOLDER_TREE,
             Self::Environments => &SERVER,
             Self::Access => &icons::SHIELD_CHECK,
+            Self::Secrets => &icons::KEY_ROUND,
             Self::Maintenance => &icons::WRENCH,
             Self::Labs => &icons::FLASK,
             Self::About => &icons::INFO,
@@ -224,7 +230,11 @@ pub const NAV_GROUPS: [NavGroup; 5] = [
     ),
     (
         Some("Connections"),
-        &[SettingsSection::Environments, SettingsSection::Access],
+        &[
+            SettingsSection::Environments,
+            SettingsSection::Access,
+            SettingsSection::Secrets,
+        ],
     ),
     (
         None,
@@ -392,6 +402,8 @@ pub struct SettingsModalState {
     pub field_errors: HashMap<&'static str, String>,
     /// Settings → Providers' selection, fields and confirmations.
     pub providers: super::providers::ProvidersUi,
+    /// Settings → Secrets' dialog, confirmation and revealed accounts.
+    pub secrets: super::secrets::SecretsUi,
 }
 
 impl SettingsModalState {
@@ -415,6 +427,7 @@ impl SettingsModalState {
         self.fields.clear();
         self.field_errors.clear();
         self.providers.reset();
+        self.secrets = super::secrets::SecretsUi::default();
     }
 }
 
@@ -752,8 +765,8 @@ mod tests {
         let mut slugs: Vec<&str> = SettingsSection::ALL.iter().map(|s| s.slug()).collect();
         slugs.sort_unstable();
         slugs.dedup();
-        assert_eq!(slugs.len(), 22);
+        assert_eq!(slugs.len(), 23);
         let listed: usize = NAV_GROUPS.iter().map(|(_, pages)| pages.len()).sum();
-        assert_eq!(listed, 22, "every page is in the navigation");
+        assert_eq!(listed, 23, "every page is in the navigation");
     }
 }

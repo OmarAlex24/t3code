@@ -33,12 +33,13 @@ use t3_parity_harness::{
 use tokio::sync::mpsc;
 
 use super::ITEM_BASE_FIELDS;
-use crate::app::{App, Link, Overlay, Panel, UiCommand};
+use crate::app::{App, Link, Overlay, Panel, Surface, UiCommand};
 use crate::error::UiError;
 use crate::favicons::{FaviconCache, Source};
 use crate::view::issues_panel::{self, IssueAction};
 use crate::view::pull_requests_panel::{self, PullRequestAction};
 use crate::view::settings::SettingsSection;
+use crate::view::side_chat::SideChat;
 use crate::view::usage_modal::{self, UsageAction, UsageMetric};
 
 /// The clock every scenario reads: 2026-12-08T10:00:00Z.
@@ -360,7 +361,132 @@ fn is_dogfood(scenario: UiParityScenarioId) -> bool {
             | UiParityScenarioId::SurfacePickerSplit
             | UiParityScenarioId::ChatDetailsLinkedPrs
             | UiParityScenarioId::ComposerMultiAttachments
+            | UiParityScenarioId::SurfaceFiles
+            | UiParityScenarioId::SurfaceSideChat
+            | UiParityScenarioId::ProjectScriptModal
     )
+}
+
+/// The side chat the Horizon thread asks beside in the side chat scenario.
+pub const SIDE_CHAT: &str = "sc1";
+
+/// The Horizon worktree's tree the Files surface walks, by folder.
+const HORIZON_FILES: [(&str, &[(&str, bool)]); 4] = [
+    (
+        "",
+        &[
+            (".github", true),
+            ("crates", true),
+            ("docs", true),
+            ("Cargo.lock", false),
+            ("Cargo.toml", false),
+            ("README.md", false),
+            ("rust-toolchain.toml", false),
+        ],
+    ),
+    (
+        "crates",
+        &[("crates/horizon-cli", true), ("crates/horizon-core", true)],
+    ),
+    (
+        "crates/horizon-core",
+        &[
+            ("crates/horizon-core/src", true),
+            ("crates/horizon-core/Cargo.toml", false),
+        ],
+    ),
+    (
+        "crates/horizon-core/src",
+        &[
+            ("crates/horizon-core/src/lib.rs", false),
+            ("crates/horizon-core/src/meeting.rs", false),
+            ("crates/horizon-core/src/pending.rs", false),
+        ],
+    ),
+];
+
+/// The file the Files scenario shows.
+pub const HORIZON_FILE: &str = "crates/horizon-core/src/pending.rs";
+
+/// Its text.
+pub const HORIZON_FILE_TEXT: &str = "//! Pending items from the Horizon meeting, grouped by team.
+
+use std::collections::BTreeMap;
+
+/// One pending item and who owns it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub title: String,
+    pub owner: String,
+    pub blocked: bool,
+}
+
+/// The items still open, by team, blocked ones first.
+pub fn by_team(items: &[Pending]) -> BTreeMap<&str, Vec<&Pending>> {
+    let mut teams: BTreeMap<&str, Vec<&Pending>> = BTreeMap::new();
+    for item in items {
+        teams.entry(item.owner.as_str()).or_default().push(item);
+    }
+    for list in teams.values_mut() {
+        list.sort_by_key(|item| !item.blocked);
+    }
+    teams
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocked_items_come_first() {
+        let items = vec![
+            Pending { title: \"Grafana\".into(), owner: \"infra\".into(), blocked: false },
+            Pending { title: \"Linear\".into(), owner: \"infra\".into(), blocked: true },
+        ];
+        let teams = by_team(&items);
+        assert_eq!(teams[\"infra\"][0].title, \"Linear\");
+    }
+}
+";
+
+/// The listing `projects.listEntries` answers for `folder` of the Horizon worktree.
+#[must_use]
+pub fn horizon_listing(folder: &str) -> t3_client_runtime::client::ProjectEntries {
+    let entries = HORIZON_FILES
+        .iter()
+        .find(|(listed, _)| *listed == folder)
+        .map(|(_, entries)| {
+            entries
+                .iter()
+                .map(|(path, directory)| {
+                    json!({ "path": path, "kind": if *directory { "directory" } else { "file" } })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    t3_client_runtime::project_files::decode_project_entries(
+        &json!({ "entries": entries, "truncated": false }),
+    )
+    .unwrap_or_default()
+}
+
+/// What `projects.readFile` answers for `path` of the Horizon worktree.
+#[must_use]
+pub fn horizon_file(path: &str) -> t3_client_runtime::project_files::FilePreview {
+    use t3_client_runtime::project_files::{FilePreview, ProjectFile};
+    let contents = if path == HORIZON_FILE {
+        HORIZON_FILE_TEXT
+    } else {
+        "// Horizon\n"
+    };
+    FilePreview::Text(ProjectFile {
+        relative_path: path.to_owned(),
+        contents: contents.to_owned(),
+        byte_length: u64::try_from(contents.len()).unwrap_or_default(),
+        truncated: false,
+        exists: None,
+        read_only: None,
+    })
 }
 
 /// The Horizon thread's title.
@@ -635,6 +761,9 @@ impl Fixtures {
         if scenario == UiParityScenarioId::SidebarPopulated {
             threads.extend(self.shelved_threads());
         }
+        if scenario == UiParityScenarioId::SurfaceSideChat {
+            threads.push(self.side_chat_thread(SIDE_CHAT));
+        }
         let snapshot = ShellStreamItem::decode(&json!({
             "kind": "snapshot",
             "snapshot": {
@@ -648,6 +777,17 @@ impl Fixtures {
         config["environment"]["label"] = json!("Omar's MacBook Pro");
         config["environment"]["platform"]["machine"] = json!("laptop");
         config["environment"]["capabilities"]["peerLinks"] = json!(true);
+        config["environment"]["capabilities"]["sideChats"] = json!(true);
+        if scenario == UiParityScenarioId::SettingsSecrets {
+            config["featureFlags"] = json!({ "secretProviders": true });
+            config["secretProviderSettings"] = json!(true);
+            config["settings"]["secretProviders"] = json!({
+                "personal": { "kind": "one_password", "label": "Personal",
+                              "config": { "account": "my.1password.com" } },
+                "horizon-team": { "kind": "one_password", "label": "Horizon team",
+                                  "config": { "account": "horizon-team.1password.eu" } },
+            });
+        }
         config["settings"]["linkedEnvironmentsEnabled"] = json!(true);
         config["providers"] = json!([{
             "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
@@ -670,6 +810,14 @@ impl Fixtures {
             None
         };
         let vcs = is_dogfood(scenario).then(horizon_status).transpose()?;
+        let side_projection = if scenario == UiParityScenarioId::SurfaceSideChat {
+            Some(
+                serde_json::from_value(self.side_chat_projection(SIDE_CHAT))
+                    .map_err(seed_error("the side chat's projection"))?,
+            )
+        } else {
+            None
+        };
         let store = StoreHandle::new();
         store.update(|state| {
             state.apply_shell_item(snapshot);
@@ -688,12 +836,77 @@ impl Fixtures {
             if let Some(projection) = projection {
                 state.set_projection(projection);
             }
+            if let Some(projection) = side_projection {
+                state.set_projection(projection);
+            }
             if let Some(status) = vcs.clone() {
                 state.set_vcs_status(HORIZON_WORKTREE, status);
             }
             state.set_connection(ConnectionStatus::Live);
         });
         Ok(store)
+    }
+
+    /// The Horizon thread's side chat (`sideChat: true` under it), which no list shows.
+    fn side_chat_thread(&self, id: &str) -> Value {
+        self.thread(
+            id,
+            "Side chat",
+            &json!({
+                "status": "completed", "latestRunId": "run-sc1",
+                "branch": HORIZON_BRANCH, "worktreePath": HORIZON_WORKTREE,
+                "providerInstanceId": "antigravity",
+                "modelSelection": { "instanceId": "antigravity", "model": "gemini-4-neon" },
+                "lineage": { "parentThreadId": THREAD, "rootThreadId": THREAD,
+                             "relationshipToParent": null, "sideChat": true },
+            }),
+        )
+    }
+
+    /// The side chat's projection: one question beside the meeting summary and its answer.
+    fn side_chat_projection(&self, id: &str) -> Value {
+        let mut projection = self.projection(UiParityScenarioId::SurfaceSideChat, "Side chat");
+        projection["thread"] = with(
+            projection["thread"].clone(),
+            &json!({
+                "id": id,
+                "lineage": { "parentThreadId": THREAD, "rootThreadId": THREAD,
+                             "relationshipToParent": null, "sideChat": true },
+            }),
+        );
+        let on_side = json!({ "threadId": id, "runId": "run-sc1" });
+        let template = self.projection["turnItems"]
+            .as_array()
+            .and_then(|items| items.last().cloned())
+            .unwrap_or_default();
+        projection["turnItems"] = json!([
+            with(
+                user_message(
+                    &template,
+                    "sc-u1",
+                    1,
+                    "¿Quién es dueño de la migración de Linear?",
+                    &json!({}),
+                ),
+                &on_side,
+            ),
+            with(
+                reply(
+                    &template,
+                    "sc-a1",
+                    2,
+                    "La lleva **infra**: está bloqueada hasta que Linear habilite la API de \
+                     importación. `pending.rs` la ordena primero por estar bloqueada.",
+                ),
+                &on_side,
+            ),
+        ]);
+        projection["runs"] = json!([with(
+            projection["runs"][0].clone(),
+            &json!({ "id": "run-sc1", "threadId": id }),
+        )]);
+        projection["subagents"] = json!([]);
+        projection
     }
 
     /// The sidebar scenario's other threads, timed against the host clock its polls read: one
@@ -933,7 +1146,8 @@ fn shows_thread(scenario: UiParityScenarioId) -> bool {
 fn scenario_is_settings(scenario: UiParityScenarioId) -> bool {
     matches!(
         scenario,
-        UiParityScenarioId::SettingsGeneral
+        UiParityScenarioId::SettingsSecrets
+            | UiParityScenarioId::SettingsGeneral
             | UiParityScenarioId::SettingsProviders
             | UiParityScenarioId::SettingsEnvironmentsMap
     )
@@ -1429,6 +1643,16 @@ impl Answers {
                     ticket,
                     ..
                 } => ticket.answer(Fetched::Ready(usage(days, now_ms))),
+                UtilityRequest::ProjectEntries {
+                    directory_path,
+                    ticket,
+                    ..
+                } => ticket.answer(Fetched::Ready(horizon_listing(&directory_path))),
+                UtilityRequest::ReadProjectFile {
+                    relative_path,
+                    ticket,
+                    ..
+                } => ticket.answer(Fetched::Ready(horizon_file(&relative_path))),
                 _ => {}
             }
         }
@@ -1476,12 +1700,16 @@ fn window(
         select_row(&mut app, scenario);
         answers.answer(&mut asked);
         crate::view::workspace::take_utility_answers(&mut app);
+        if scenario == UiParityScenarioId::SurfaceFiles {
+            walk_files(&mut app, &answers, &mut asked);
+        }
         app
     })
 }
 
 fn open(app: &mut App, scenario: UiParityScenarioId, clipboards: &[ClipboardContent]) {
     let section = match scenario {
+        UiParityScenarioId::SettingsSecrets => Some(SettingsSection::Secrets),
         UiParityScenarioId::SettingsGeneral => Some(SettingsSection::General),
         UiParityScenarioId::SettingsProviders => Some(SettingsSection::Providers),
         UiParityScenarioId::SettingsEnvironmentsMap => Some(SettingsSection::Environments),
@@ -1516,6 +1744,31 @@ fn open(app: &mut App, scenario: UiParityScenarioId, clipboards: &[ClipboardCont
             app.select_thread(THREAD);
             app.toggle_right_panel();
         }
+        UiParityScenarioId::SurfaceFiles => {
+            app.select_thread(THREAD);
+            app.open_surface(Surface::Files);
+        }
+        UiParityScenarioId::SurfaceSideChat => {
+            app.select_thread(THREAD);
+            let mut draft = TextEdit::new("¿Y el acceso a Grafana?");
+            draft.set_caret(draft.text.len());
+            app.right_panel.side_chat = Some(SideChat {
+                thread_id: SIDE_CHAT.to_owned(),
+                draft,
+                model: None,
+            });
+            app.open_surface(Surface::SideChat);
+        }
+        UiParityScenarioId::ProjectScriptModal => {
+            app.select_thread(THREAD);
+            app.add_project_script();
+            if let Some(form) = app.script_form.as_mut() {
+                form.name = TextEdit::new("Pruebas");
+                form.command = TextEdit::new("cargo test -p horizon-core");
+                "test".clone_into(&mut form.icon);
+                form.run_on_worktree_create = true;
+            }
+        }
         UiParityScenarioId::ComposerMultiAttachments => {
             app.select_thread(THREAD);
             app.draft = TextEdit::new("Compara estas capturas con Nightly ");
@@ -1533,6 +1786,19 @@ fn open(app: &mut App, scenario: UiParityScenarioId, clipboards: &[ClipboardCont
             }
         }
     }
+}
+
+/// Opens the Files scenario's folders down to [`HORIZON_FILE`], then the file, each step
+/// answered as the bridge would.
+fn walk_files(app: &mut App, answers: &Answers, asked: &mut mpsc::UnboundedReceiver<UiCommand>) {
+    for folder in ["crates", "crates/horizon-core", "crates/horizon-core/src"] {
+        crate::view::files_surface::toggle_folder(app, folder);
+        answers.answer(asked);
+        crate::view::workspace::take_utility_answers(app);
+    }
+    crate::view::files_surface::open_file(app, HORIZON_FILE);
+    answers.answer(asked);
+    crate::view::workspace::take_utility_answers(app);
 }
 
 /// Opens the split views' row once their list has landed.
@@ -2016,6 +2282,26 @@ fn render(
 /// When a golden sample is missing or no longer decodes.
 pub fn dogfood_store() -> Result<StoreHandle, UiError> {
     Fixtures::load()?.store(UiParityScenarioId::ChatDetailsLinkedPrs)
+}
+
+/// Lands the Horizon thread's side chat `thread_id` in `store` as the server delivers a fork:
+/// its shell (hidden from every list) and its projection, for the behaviour parity tests.
+///
+/// # Errors
+/// When a golden sample is missing or no longer decodes.
+pub fn land_side_chat(store: &StoreHandle, thread_id: &str) -> Result<(), UiError> {
+    let fixtures = Fixtures::load()?;
+    let update = ShellStreamItem::decode(&json!({
+        "kind": "thread.updated", "sequence": 4, "location": "active",
+        "thread": fixtures.side_chat_thread(thread_id),
+    }))?;
+    let projection = serde_json::from_value(fixtures.side_chat_projection(thread_id))
+        .map_err(seed_error("the side chat's projection"))?;
+    store.update(|state| {
+        state.apply_shell_item(update);
+        state.set_projection(projection);
+    });
+    Ok(())
 }
 
 /// The PNGs the dogfooding composer scenario pastes: the four collage screens, the project

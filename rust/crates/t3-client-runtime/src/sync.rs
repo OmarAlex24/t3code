@@ -117,10 +117,12 @@ pub async fn save_settings(
 ) -> Result<(), ClientError> {
     store.update(|store| store.set_settings_save(SettingsSave::Saving));
     let provider_edit = provider_instance.is_some();
+    let merged = patch.clone();
     match client.update_settings_with(patch, provider_instance).await {
         Ok(settings) => {
             store.update(|store| {
                 store.set_settings(settings);
+                store.merge_config_settings(&merged);
                 store.set_settings_save(SettingsSave::Saved);
             });
             if provider_edit {
@@ -131,6 +133,10 @@ pub async fn save_settings(
         Err(error) => {
             let reason = error.to_string();
             store.update(|store| store.set_settings_save(SettingsSave::Failed(reason)));
+            // A window that showed the patch at once reads the server's settings back.
+            if let Err(reload) = load_config(client, store).await {
+                tracing::warn!(%reload, "server.getConfig after a refused save failed");
+            }
             Err(error)
         }
     }

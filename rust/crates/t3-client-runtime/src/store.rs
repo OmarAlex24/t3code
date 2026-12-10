@@ -497,6 +497,7 @@ pub struct ClientStore {
     next_notice: u64,
     failed_responses: Vec<String>,
     failed_thread_creates: Vec<String>,
+    failed_side_chats: Vec<String>,
     failed_sends: Vec<FailedSend>,
     projection_revisions: HashMap<String, u64>,
     snapshots: u64,
@@ -761,6 +762,17 @@ impl ClientStore {
         std::mem::take(&mut self.failed_thread_creates)
     }
 
+    /// Records a side chat fork the server refused.
+    pub fn fail_side_chat(&mut self, thread_id: &str) {
+        self.failed_side_chats.push(thread_id.to_owned());
+        self.changed();
+    }
+
+    /// The refused side chat forks since the last call.
+    pub fn take_failed_side_chats(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.failed_side_chats)
+    }
+
     /// Records a message the server never took, for the composer to take back.
     pub fn fail_send(&mut self, failed: FailedSend) {
         self.failed_sends.push(failed);
@@ -825,6 +837,47 @@ impl ClientStore {
     /// Records the server config.
     pub fn set_config(&mut self, config: ServerConfig) {
         self.config = Some(config);
+        self.changed();
+    }
+
+    /// Applies a `server.updateSettings` patch to the config's settings as the server merges
+    /// it: the record keys (`secretProviders`, `projectScriptOverrides`,
+    /// `projectSettingsOverrides`) entry by entry, `null` dropping one; every other key whole.
+    pub fn merge_config_settings(&mut self, patch: &serde_json::Map<String, Value>) {
+        const RECORDS: [&str; 3] = [
+            "secretProviders",
+            "projectScriptOverrides",
+            "projectSettingsOverrides",
+        ];
+        let Some(config) = self.config.as_mut() else {
+            return;
+        };
+        for (key, value) in patch {
+            match (value, RECORDS.contains(&key.as_str())) {
+                (Value::Object(entries), true) => {
+                    let held = config
+                        .settings
+                        .entry(key.clone())
+                        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                    if !held.is_object() {
+                        *held = Value::Object(serde_json::Map::new());
+                    }
+                    if let Value::Object(held) = held {
+                        for (id, entry) in entries {
+                            // A legacy script override of `null` means "the defaults", kept.
+                            if entry.is_null() && key != "projectScriptOverrides" {
+                                held.remove(id);
+                            } else {
+                                held.insert(id.clone(), entry.clone());
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    config.settings.insert(key.clone(), value.clone());
+                }
+            }
+        }
         self.changed();
     }
 

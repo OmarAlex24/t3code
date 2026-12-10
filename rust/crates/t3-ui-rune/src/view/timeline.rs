@@ -2706,13 +2706,37 @@ fn load_earlier(app: &mut App, thread_id: &str, anchor: Option<String>) {
 /// the work folded under a closed "Worked for …" row. An open fold's work comes in one group per
 /// unbroken run, so it opens and shuts as one.
 pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) -> Vec<El> {
+    let conversation = app.vm.conversation.as_ref();
+    let mut rows = thread_rows(
+        app,
+        entries,
+        conversation
+            .filter(|conversation| conversation.working)
+            .map(|conversation| conversation.working_since),
+        kit,
+        palette,
+    );
+    if let Some(work) = conversation.and_then(|conversation| conversation.background_work.as_ref())
+    {
+        rows.push(background_line(app, work, palette));
+    }
+    let anchor = rows.first().and_then(El::key_ref);
+    if let Some(control) = history_control(app, anchor, palette) {
+        rows.insert(0, control);
+    }
+    rows
+}
+
+/// [`rows`] of any thread's `entries` (a side chat's beside the open one), `working` heading
+/// its running turn; the open thread's own background line and history paging stay out.
+pub fn thread_rows(
+    app: &App,
+    entries: &[TimelineEntry],
+    working: Option<Option<i64>>,
+    kit: &Kit,
+    palette: &Palette,
+) -> Vec<El> {
     let folded = turn_folds(entries);
-    let working = app
-        .vm
-        .conversation
-        .as_ref()
-        .filter(|conversation| conversation.working)
-        .map(|conversation| conversation.working_since);
     let footers = turn_footers(entries, &folded, working.is_some());
     // The running turn's "Working for" row heads it, under what started it.
     let head = entries.iter().rposition(starts_response);
@@ -2776,18 +2800,6 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
         }
     }
     close(&mut rows, &mut run);
-    if let Some(work) = app
-        .vm
-        .conversation
-        .as_ref()
-        .and_then(|conversation| conversation.background_work.as_ref())
-    {
-        rows.push(background_line(app, work, palette));
-    }
-    let anchor = rows.first().and_then(El::key_ref);
-    if let Some(control) = history_control(app, anchor, palette) {
-        rows.insert(0, control);
-    }
     rows
 }
 

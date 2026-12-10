@@ -567,7 +567,7 @@ pub fn add_project(app: &App, palette: &Palette) -> El {
 }
 
 /// `DialogTitle`: `text-xl font-semibold leading-snug`.
-const DIALOG_TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
+pub(crate) const DIALOG_TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
 
 /// One task of the background work dialog: its heading and status, its command, and "Open
 /// subagent" when its subagent runs in a local thread.

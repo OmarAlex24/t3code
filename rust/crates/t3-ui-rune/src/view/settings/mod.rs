@@ -9,6 +9,7 @@ pub mod general;
 pub mod live;
 pub mod providers;
 pub mod search;
+pub mod secrets;
 pub mod sections;
 pub mod state;
 
@@ -45,12 +46,17 @@ const NAV_HEADING: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 /// The footer's avatar (`size-7`).
 const AVATAR: f32 = 28.0;
 
-/// Whether the navigation and search offer `section`: Tools only while the Labs MCP gateway is
-/// on (`settingsNavGroups`).
+/// Whether the navigation, search and palette offer `section` (`settingsNavGroups`): Tools only
+/// while the Labs MCP gateway is on, Secrets only while the server enables secret providers.
 #[must_use]
 pub fn shown(app: &App, section: SettingsSection) -> bool {
-    section != SettingsSection::Tools
-        || app.setting_on("mcpGatewayEnabled", state::Scope::Server, false)
+    match section {
+        SettingsSection::Tools => app.setting_on("mcpGatewayEnabled", state::Scope::Server, false),
+        SettingsSection::Secrets => app
+            .store
+            .read(|state| t3_client_runtime::secrets::enabled(state.config())),
+        _ => true,
+    }
 }
 
 /// The settings the navigation's search finds now.
@@ -477,6 +483,7 @@ fn page(app: &App, palette: &Palette, window: (f32, f32)) -> El {
         SettingsSection::Worktrees => sections::worktrees(app, palette),
         SettingsSection::Environments => environments::page(app, palette, window.0),
         SettingsSection::Access => live::access(app, palette),
+        SettingsSection::Secrets => secrets::page(app, palette),
         SettingsSection::Maintenance => live::maintenance(app, palette),
         SettingsSection::Labs => sections::labs(app, palette),
         SettingsSection::About => live::about(app, palette),
@@ -550,6 +557,9 @@ pub fn settings(app: &App, palette: &Palette, window: (f32, f32)) -> Vec<El> {
         );
     let mut layers = crate::view::route_modal("settings", dialog, palette, window_width).to_vec();
     layers.extend(open_menu(app, palette));
+    if app.settings_ui.section == SettingsSection::Secrets {
+        layers.extend(secrets::dialogs(app, palette, window.1));
+    }
     layers
 }
 

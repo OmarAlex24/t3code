@@ -4,8 +4,8 @@
 use super::state::SettingsSection;
 use super::state::SettingsSection::{
     About, Access, Appearance, Archive, Browser, Chat, Devices, Diffs, Environments, General,
-    Keybindings, Labs, Maintenance, Projects, Providers, ScheduledTasks, SnapShots, SourceControl,
-    Threads, Tools, Voice, Worktrees,
+    Keybindings, Labs, Maintenance, Projects, Providers, ScheduledTasks, Secrets, SnapShots,
+    SourceControl, Threads, Tools, Voice, Worktrees,
 };
 
 /// A setting the search can find.
@@ -95,7 +95,7 @@ pub fn search(query: &str, shown: impl Fn(&SearchItem) -> bool) -> Vec<&'static 
 
 /// Every setting the search finds (`SETTINGS_SEARCH_ITEMS`, for the pages this client draws),
 /// in the web's order.
-pub static ITEMS: [SearchItem; 157] = [
+pub static ITEMS: [SearchItem; 159] = [
     item(
         "storage-worktree-keep-when",
         "Keep worktrees with local changes",
@@ -991,6 +991,18 @@ pub static ITEMS: [SearchItem; 157] = [
         "Pull request sharing",
         Environments,
         "",
+    ),
+    item(
+        "secret-providers",
+        "Secret providers",
+        Secrets,
+        "1password vault credentials api key",
+    ),
+    item(
+        "secret-providers-add",
+        "Add secret provider",
+        Secrets,
+        "new 1password vault op cli account",
     ),
     item(
         "archive",

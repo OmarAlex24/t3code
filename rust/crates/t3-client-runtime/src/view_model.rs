@@ -79,6 +79,8 @@ pub struct UiState {
     pub inspector_popover: bool,
     /// The model the user picked for the open thread's next message, if any.
     pub model_choice: Option<ModelSelection>,
+    /// The side chat the right split pane shows beside the open thread.
+    pub side_chat: Option<String>,
 }
 
 /// The 18 project icon colours of the web client, in its order.
@@ -1004,6 +1006,30 @@ pub struct SettingsModel {
     pub save: SettingsSave,
 }
 
+/// A side chat beside the open thread (`SideThreadPane`): its conversation once its shell
+/// arrived, and what its composer sends with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SideChatModel {
+    /// The side chat thread.
+    pub thread_id: String,
+    /// Its title (`Side chat` until renamed).
+    pub title: String,
+    /// Its timeline and state; `None` until its shell reaches this client.
+    pub conversation: Option<ConversationModel>,
+    /// Whether the server deleted it (`This side chat was deleted.`).
+    pub deleted: bool,
+    /// The model its next message runs on.
+    pub model: Option<ModelSelection>,
+    /// That model as the composer's chip names it.
+    pub model_label: String,
+    /// Whether a run is going.
+    pub running: bool,
+    /// The run Stop interrupts, while one is active.
+    pub run_id: Option<String>,
+    /// Whether the running turn takes steering.
+    pub can_steer: bool,
+}
+
 /// Everything the workspace shell shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppViewModel {
@@ -1015,6 +1041,8 @@ pub struct AppViewModel {
     pub sidebar: SidebarModel,
     /// The open conversation.
     pub conversation: Option<ConversationModel>,
+    /// The side chat the right split pane shows beside it.
+    pub side_chat: Option<SideChatModel>,
     /// The composer.
     pub composer: ComposerModel,
     /// The terminal drawer, when open.
@@ -1507,7 +1535,9 @@ fn model_name(providers: &[ProviderSummary], selection: &ModelSelection) -> Stri
         .map_or_else(|| title_case(&selection.model), |model| model.name.clone())
 }
 
-fn model_label(providers: &[ProviderSummary], model: Option<&ModelSelection>) -> String {
+/// The composer's model chip: the provider's short name and the model's, as far as known.
+#[must_use]
+pub fn model_label(providers: &[ProviderSummary], model: Option<&ModelSelection>) -> String {
     let Some(model) = model else {
         return providers.first().map_or_else(
             || "Model".to_owned(),
@@ -1538,6 +1568,8 @@ fn providers_of(store: &ClientStore) -> Vec<ProviderSummary> {
 #[derive(Debug, Clone, Default)]
 pub struct ViewModelCache {
     timeline: Option<CachedTimeline>,
+    /// The side chat's, kept apart so the open thread's never rebuilds for it.
+    side_timeline: Option<CachedTimeline>,
 }
 
 /// A thread's timeline and the turn items its background work may name, at one projection
@@ -1551,16 +1583,17 @@ struct CachedTimeline {
     work_items: Arc<Vec<WorkItemRef>>,
 }
 
-impl ViewModelCache {
-    /// The open thread's timeline and work items, rebuilt only when its projection changed.
-    fn timeline(
-        &mut self,
+impl CachedTimeline {
+    /// `slot`'s timeline and work items for `thread_id`, rebuilt only when its projection
+    /// changed.
+    fn read(
+        slot: &mut Option<Self>,
         store: &ClientStore,
         thread_id: &str,
         workspace_root: Option<&str>,
     ) -> (Arc<Vec<TimelineEntry>>, Arc<Vec<WorkItemRef>>) {
         let revision = store.projection_revision(thread_id);
-        if let Some(cached) = &self.timeline
+        if let Some(cached) = &*slot
             && cached.thread_id == thread_id
             && cached.revision == revision
             && cached.workspace_root.as_deref() == workspace_root
@@ -1572,7 +1605,7 @@ impl ViewModelCache {
             .map(|projection| timeline_and_work_items(projection, workspace_root))
             .unwrap_or_default();
         let (entries, work_items) = (Arc::new(entries), Arc::new(work_items));
-        self.timeline = Some(CachedTimeline {
+        *slot = Some(Self {
             thread_id: thread_id.to_owned(),
             revision,
             workspace_root: workspace_root.map(str::to_owned),
@@ -1586,7 +1619,7 @@ impl ViewModelCache {
 fn conversation(
     store: &ClientStore,
     thread: &OrchestrationV2ThreadShell,
-    cache: &mut ViewModelCache,
+    slot: &mut Option<CachedTimeline>,
 ) -> ConversationModel {
     let thread_id = thread.id.to_string();
     let project_id = thread.project_id.to_string();
@@ -1606,7 +1639,7 @@ fn conversation(
                 .map(|run| run.started_at.unwrap_or(run.requested_at).epoch_millis())
         })
         .flatten();
-    let (entries, work_items) = cache.timeline(store, &thread_id, cwd.as_deref());
+    let (entries, work_items) = CachedTimeline::read(slot, store, &thread_id, cwd.as_deref());
     ConversationModel {
         title: thread.title.clone(),
         badge: ProjectBadge::for_name(&project),
@@ -1625,6 +1658,36 @@ fn conversation(
         worktree: thread.worktree_path.is_some(),
         working_since,
         thread_id,
+    }
+}
+
+/// The side chat `thread_id` (`SideThreadPane`): absent from the shell while its fork is on
+/// its way, deleted once the server drops it.
+fn side_chat(
+    store: &ClientStore,
+    thread_id: &str,
+    providers: &[ProviderSummary],
+    slot: &mut Option<CachedTimeline>,
+) -> SideChatModel {
+    let thread = store.thread_or_archived(thread_id);
+    let deleted = thread.is_some_and(|thread| thread.deleted_at.is_some())
+        || (thread.is_none() && store.projection(thread_id).is_some());
+    let selection = thread.and_then(|thread| ModelSelection::from_wire(&thread.model_selection));
+    SideChatModel {
+        thread_id: thread_id.to_owned(),
+        title: thread.map_or_else(|| "Side chat".to_owned(), |thread| thread.title.clone()),
+        conversation: thread
+            .filter(|_| !deleted)
+            .map(|thread| conversation(store, thread, slot)),
+        deleted,
+        model_label: model_label(providers, selection.as_ref()),
+        model: selection,
+        running: thread.is_some_and(|thread| row_status(thread) == RowStatus::Working),
+        run_id: thread
+            .and_then(|thread| thread.active_run_id.as_ref())
+            .map(ToString::to_string),
+        can_steer: thread
+            .is_none_or(|thread| thread.latest_run_stop_requested.flatten() != Some(true)),
     }
 }
 
@@ -1656,15 +1719,53 @@ fn terminal(store: &ClientStore, ui: &UiState) -> Option<TerminalModel> {
     })
 }
 
+/// `resolveProjectScripts`: a project's scripts as the server's settings override them: its
+/// `projectSettingsOverrides` entry, else the folded defaults, else the legacy
+/// `projectScriptOverrides` entry (`null` meaning the defaults), else its own scripts or the
+/// defaults when it has none.
+#[must_use]
+pub fn resolve_project_scripts(store: &ClientStore, project_id: &str) -> Vec<Value> {
+    let empty = serde_json::Map::new();
+    let settings = store.config().map_or(&empty, |config| &config.settings);
+    let list = |value: Option<&Value>| value.and_then(Value::as_array).cloned();
+    let defaults = || list(settings.get("defaultProjectScripts")).unwrap_or_default();
+    if let Some(scripts) = list(
+        settings
+            .get("projectSettingsOverrides")
+            .and_then(|overrides| overrides.get(project_id))
+            .and_then(|entry| entry.get("defaultProjectScripts")),
+    ) {
+        return scripts;
+    }
+    if settings
+        .get("projectSettingsFolded")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return defaults();
+    }
+    match settings
+        .get("projectScriptOverrides")
+        .and_then(|overrides| overrides.get(project_id))
+    {
+        Some(Value::Null) => return defaults(),
+        Some(legacy @ Value::Array(_)) => return list(Some(legacy)).unwrap_or_default(),
+        _ => {}
+    }
+    match store.project(project_id) {
+        Some(project) if !project.scripts.is_empty() => project.scripts.clone(),
+        _ => defaults(),
+    }
+}
+
 fn project_scripts(store: &ClientStore, thread_id: &str) -> Vec<ProjectScriptRow> {
-    let Some(project) = store
+    let Some(project_id) = store
         .thread_or_archived(thread_id)
-        .and_then(|thread| store.project(thread.project_id.as_str()))
+        .map(|thread| thread.project_id.to_string())
     else {
         return Vec::new();
     };
-    project
-        .scripts
+    resolve_project_scripts(store, &project_id)
         .iter()
         .filter_map(|script| {
             let field = |key: &str| script.get(key).and_then(Value::as_str).map(str::to_owned);
@@ -1938,7 +2039,12 @@ impl AppViewModel {
             .and_then(|thread_id| store.thread_or_archived(thread_id));
         let providers = providers_of(store);
         let model = effective_model(selected, ui);
-        let conversation = selected.map(|thread| conversation(store, thread, cache));
+        let conversation = selected.map(|thread| conversation(store, thread, &mut cache.timeline));
+        let side_chat = ui
+            .side_chat
+            .as_deref()
+            .filter(|_| selected.is_some())
+            .map(|thread_id| side_chat(store, thread_id, &providers, &mut cache.side_timeline));
         let inspector = conversation
             .as_ref()
             .filter(|_| ui.inspector_open || ui.inspector_popover || ui.right_panel_open)
@@ -1970,6 +2076,7 @@ impl AppViewModel {
                     .is_none_or(|thread| thread.latest_run_stop_requested.flatten() != Some(true)),
             },
             conversation,
+            side_chat,
             inspector,
             terminal: terminal(store, ui),
             settings: SettingsModel {

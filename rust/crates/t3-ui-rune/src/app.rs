@@ -300,6 +300,18 @@ pub enum UiCommand {
     },
     /// A read the Pull requests, Issues or Usage view asked for; the answer lands in its feed.
     Utility(t3_client_runtime::utility_rpc::UtilityRequest),
+    /// Fork the open thread into a hidden side chat (`thread.fork` with `sideChat: true`).
+    ForkSideChat {
+        /// The thread the side chat asks beside.
+        source_thread_id: String,
+        /// The side chat's id.
+        target_thread_id: String,
+    },
+    /// Keep a side chat's projection loaded beside the open thread's; `None` lets it go.
+    WatchSideChat {
+        /// The side chat the right split pane shows.
+        thread_id: Option<String>,
+    },
     /// Open a checkout in an editor on the server's machine (`shell.openInEditor`).
     OpenInEditor {
         /// The checkout.
@@ -458,9 +470,10 @@ impl Surface {
     }
 }
 
-/// The right split pane (`useRightPanelStore`): whether it shows beside the chat, its tabs in
-/// order, and the one shown; with none shown it offers the surface launcher.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// One thread's right split pane (`ThreadRightPanelState` in `useRightPanelStore`'s
+/// `byThreadKey`): whether it shows beside the chat, its tabs in order, the one shown (with none
+/// shown it offers the surface launcher), and what its Files and Side chat surfaces hold.
+#[derive(Clone, Default)]
 pub struct RightPanel {
     /// Whether the pane shows.
     pub open: bool,
@@ -470,6 +483,20 @@ pub struct RightPanel {
     pub active: Option<Surface>,
     /// Whether the pane fills the workspace.
     pub maximized: bool,
+    /// The Files surface: its tree, filter and the file it shows.
+    pub files: crate::view::files_surface::FilesSurface,
+    /// The side chat it shows, with its own draft.
+    pub side_chat: Option<crate::view::side_chat::SideChat>,
+    /// Why the last side chat could not start.
+    pub side_chat_error: Option<String>,
+}
+
+impl RightPanel {
+    /// Whether there is nothing to keep for its thread.
+    #[must_use]
+    pub fn is_pristine(&self) -> bool {
+        !self.open && self.tabs.is_empty() && self.side_chat.is_none() && self.files.cwd.is_none()
+    }
 }
 
 /// Carries [`UiCommand`]s to the runtime thread, which wakes the window through `waker`.
@@ -553,6 +580,8 @@ pub enum Overlay {
     Usage,
     /// The open thread's background work, behind its line's Details (`BackgroundWorkDetails`).
     BackgroundWork,
+    /// `Add Action` / `Edit Action` (`ProjectScriptEditorDialog`).
+    ProjectScript,
 }
 
 /// What `thread.settle` and `thread.pin` flip on the open thread.
@@ -716,8 +745,15 @@ pub struct App {
     pub was_live: bool,
     /// The panel shown in the workspace's place.
     pub panel: Option<Panel>,
-    /// The right split pane beside the chat.
+    /// The right split pane beside the open thread's chat.
     pub right_panel: RightPanel,
+    /// The other threads' right split panes, by thread id (`byThreadKey`), each restored as its
+    /// thread opens again.
+    pub right_panels: HashMap<String, RightPanel>,
+    /// The side chat whose projection the runtime thread keeps loaded.
+    pub watched_side_chat: Option<String>,
+    /// The project script dialog's form, while it is open.
+    pub script_form: Option<crate::view::project_script::ProjectScriptForm>,
     /// The git panel and the checkout it shows.
     pub git: GitPanel,
     /// The checkout the git panel shows.
@@ -886,6 +922,9 @@ impl App {
             was_live,
             panel: None,
             right_panel: RightPanel::default(),
+            right_panels: HashMap::new(),
+            watched_side_chat: None,
+            script_form: None,
             git: GitPanel {
                 read_only: true,
                 ..GitPanel::default()
@@ -1017,7 +1056,14 @@ impl App {
         self.settle_creates();
         self.settle_fork();
         self.settle_stop();
+        self.settle_side_chat();
         self.restore_failed_sends();
+        self.ui.side_chat = self
+            .right_panel
+            .side_chat
+            .as_ref()
+            .filter(|_| self.right_panel.open && self.right_panel.active == Some(Surface::SideChat))
+            .map(|side| side.thread_id.clone());
         let working = &crate::view::settings::general::WORKING_SECTION;
         self.ui.working_shelf_off = !self.setting_on(working.key, working.scope, true);
         self.ui.model_choice = self
@@ -1053,6 +1099,12 @@ impl App {
         if let Some(reason) = self.store.update(ClientStore::take_pairing_failure) {
             self.environments.pairing.status = PairingStatus::Failed(reason);
         }
+        if self.watched_side_chat != self.ui.side_chat {
+            self.watched_side_chat.clone_from(&self.ui.side_chat);
+            self.send(UiCommand::WatchSideChat {
+                thread_id: self.ui.side_chat.clone(),
+            });
+        }
         self.settle_project();
         self.reload_after_reconnect();
         self.settle_requests();
@@ -1086,6 +1138,7 @@ impl App {
                     .as_ref()
                     .is_none_or(|previous| !self.details_closed.contains(previous));
                 self.switch_composer_draft(previous.as_deref());
+                self.switch_right_panel(previous.as_deref());
                 self.ui.selected_thread = previous;
             }
         }
@@ -1202,6 +1255,8 @@ impl App {
             if let Some(panel) = self.panel {
                 self.load_panel(panel);
             }
+            // Watched again at the next refresh.
+            self.watched_side_chat = None;
         }
         self.was_live = live;
     }
@@ -1334,8 +1389,28 @@ impl App {
         self.composer_mentions.close_for_switch();
     }
 
+    /// Puts the right split pane away under the open thread and takes out `next`'s
+    /// (`byThreadKey`), so each thread keeps its own tabs, shown surface and their state.
+    fn switch_right_panel(&mut self, next: Option<&str>) {
+        let current = self.ui.selected_thread.clone().unwrap_or_default();
+        let next = next.unwrap_or_default();
+        if current == next {
+            return;
+        }
+        let held = std::mem::take(&mut self.right_panel);
+        if held.is_pristine() {
+            self.right_panels.remove(&current);
+        } else {
+            self.right_panels.insert(current, held);
+        }
+        self.right_panel = self.right_panels.remove(next).unwrap_or_default();
+        self.ui.right_panel_open = self.right_panel.open;
+    }
+
     fn open_thread(&mut self, thread_id: &str) {
+        let switched = self.ui.selected_thread.as_deref() != Some(thread_id);
         self.switch_composer_draft(Some(thread_id));
+        self.switch_right_panel(Some(thread_id));
         self.ui.selected_thread = Some(thread_id.to_owned());
         self.ui.inspector_open = !self.details_closed.contains(thread_id);
         self.details_menu = None;
@@ -1352,6 +1427,14 @@ impl App {
         });
         if self.ui.terminal_open {
             self.open_terminal();
+        }
+        if switched
+            && self.right_panel.open
+            && let Some(surface) = self.right_panel.active
+            && surface != Surface::Terminal
+        {
+            self.mount_surface(surface);
+            self.refresh();
         }
     }
 
@@ -1672,8 +1755,136 @@ impl App {
                 self.load_panel(Panel::Git);
             }
             Surface::Terminal if !self.ui.terminal_open => self.toggle_terminal(),
+            Surface::Files => crate::view::files_surface::mount(self),
+            Surface::SideChat => self.start_side_chat(),
             _ => {}
         }
+    }
+
+    /// Opens the thread's side chat: a fork of it (`forkSideChat`) unless it has one already,
+    /// carrying the model its composer has now.
+    fn start_side_chat(&mut self) {
+        let gone = self.right_panel.side_chat.as_ref().is_some_and(|side| {
+            self.store.read(|state| {
+                state
+                    .thread_or_archived(&side.thread_id)
+                    .is_some_and(|thread| thread.deleted_at.is_some())
+            }) || self
+                .vm
+                .side_chat
+                .as_ref()
+                .is_some_and(|model| model.thread_id == side.thread_id && model.deleted)
+        });
+        if gone {
+            self.right_panel.side_chat = None;
+        }
+        if self.right_panel.side_chat.is_some()
+            || crate::view::side_chat::unavailable_reason(self).is_some()
+        {
+            return;
+        }
+        let Some(source_thread_id) = self
+            .vm
+            .conversation
+            .as_ref()
+            .map(|conversation| conversation.thread_id.clone())
+        else {
+            return;
+        };
+        let Ok(target_thread_id) = commands::new_id("thread") else {
+            return;
+        };
+        self.right_panel.side_chat_error = None;
+        self.right_panel.side_chat = Some(crate::view::side_chat::SideChat {
+            thread_id: target_thread_id.clone(),
+            draft: TextEdit::default(),
+            model: self.vm.composer.model.clone(),
+        });
+        self.send(UiCommand::ForkSideChat {
+            source_thread_id,
+            target_thread_id,
+        });
+    }
+
+    /// Drops a side chat whose fork the server refused, saying why in its pane.
+    fn settle_side_chat(&mut self) {
+        let failed = self.store.update(ClientStore::take_failed_side_chats);
+        for thread_id in failed {
+            for panel in
+                std::iter::once(&mut self.right_panel).chain(self.right_panels.values_mut())
+            {
+                if panel
+                    .side_chat
+                    .as_ref()
+                    .is_some_and(|side| side.thread_id == thread_id)
+                {
+                    panel.side_chat = None;
+                    panel.side_chat_error = Some("Could not start a side chat.".to_owned());
+                }
+            }
+        }
+    }
+
+    /// Whether the side chat's composer holds a message to send.
+    #[must_use]
+    pub fn can_send_side_chat(&self) -> bool {
+        self.vm.connection == t3_client_runtime::store::ConnectionStatus::Live
+            && self
+                .vm
+                .side_chat
+                .as_ref()
+                .is_some_and(|model| model.conversation.is_some() && !model.deleted)
+            && self
+                .right_panel
+                .side_chat
+                .as_ref()
+                .is_some_and(|side| !side.draft.text.trim().is_empty())
+    }
+
+    /// Sends the side chat's draft on the side chat; the open thread's draft stays as it is.
+    pub fn submit_side_chat(&mut self) {
+        if !self.can_send_side_chat() {
+            return;
+        }
+        let Some(model) = self.vm.side_chat.as_ref() else {
+            return;
+        };
+        let follow_up = &crate::view::settings::sections::CHAT[0];
+        let default = if follow_up.value(self).as_str() == Some("queue") {
+            DispatchMode::Queue
+        } else {
+            DispatchMode::Steer
+        };
+        let mode = DispatchMode::resolve(model.running, default, false, model.can_steer);
+        let Some(side) = self.right_panel.side_chat.as_mut() else {
+            return;
+        };
+        let text = side.draft.text.trim().to_owned();
+        side.draft.clear();
+        let command = UiCommand::Send {
+            thread_id: side.thread_id.clone(),
+            text,
+            model: side.model.take(),
+            images: Vec::new(),
+            responses: Vec::new(),
+            mode,
+        };
+        self.send(command);
+        self.refresh();
+    }
+
+    /// Deletes the side chat (`thread.delete`), asking first as the thread menu would; its tab
+    /// closes once the server drops it.
+    pub fn delete_side_chat(&mut self) {
+        let Some(model) = self.vm.side_chat.as_ref() else {
+            return;
+        };
+        let (thread_id, title) = (model.thread_id.clone(), model.title.clone());
+        self.request_thread_action(
+            &thread_id,
+            &title,
+            crate::view::sidebar::ThreadAction::Delete,
+        );
     }
 
     /// Closes `surface`'s tab; the tab before it shows next, else the launcher.
@@ -1716,15 +1927,10 @@ impl App {
         self.right_panel.maximized = !self.right_panel.maximized;
     }
 
-    /// `+ Add project script`: this client has no script editor yet, so it says where to add one.
+    /// `+ Add project script`: the `Add Action` dialog for the open thread's project.
     pub fn add_project_script(&mut self) {
         self.details_menu = None;
-        self.store.update(|state| {
-            state.push_notice(
-                t3_client_runtime::store::NoticeTone::Info,
-                "Add project scripts from the T3 Code web or desktop app.",
-            );
-        });
+        crate::view::project_script::open(self, None);
     }
 
     /// `Initialize Git` in a folder that is no repository.
@@ -2216,6 +2422,7 @@ impl App {
         });
         self.remember_selection(&thread_id);
         self.switch_composer_draft(Some(&thread_id));
+        self.switch_right_panel(Some(&thread_id));
         let previous = self.ui.selected_thread.replace(thread_id.clone());
         self.creating.insert(thread_id, previous);
         self.details_menu = None;
@@ -2257,12 +2464,15 @@ impl App {
             Overlay::ModelPicker => self.model_picker_opened(),
             Overlay::RuntimeMode => self.model_picker.preview_mode = None,
             Overlay::Usage => crate::view::usage_modal::load(self, false),
-            Overlay::BackgroundWork | Overlay::None => {}
+            Overlay::BackgroundWork | Overlay::ProjectScript | Overlay::None => {}
         }
     }
 
     /// Closes the open overlay.
     pub fn close_overlay(&mut self) {
+        if self.overlay == Overlay::ProjectScript {
+            self.script_form = None;
+        }
         self.overlay = Overlay::None;
     }
 
@@ -2288,11 +2498,23 @@ impl App {
         let theme_id = crate::theme::ThemePreset::from_id(&self.theme_id)
             .filter(|_| self.themes().all(|theme| theme.id != self.theme_id))
             .map_or(self.theme_id.as_str(), |preset| preset.id());
+        // `useAvailableSettingsSearchItems`: a page the navigation hides is no result either.
+        let shown = |section: crate::view::settings::SettingsSection| {
+            crate::view::settings::shown(self, section)
+        };
         let sections: Vec<(&'static str, &'static str)> =
             crate::view::settings::SettingsSection::ALL
-                .iter()
+                .into_iter()
+                .filter(|section| shown(*section))
                 .map(|section| (section.slug(), section.label()))
                 .collect();
+        let settings: Vec<PaletteSetting> = palette_settings()
+            .iter()
+            .filter(|setting| {
+                crate::view::settings::SettingsSection::from_slug(setting.section).is_none_or(shown)
+            })
+            .copied()
+            .collect();
         let context = PaletteContext {
             has_thread: self.vm.conversation.is_some(),
             can_reconnect: self.vm.connection.can_reconnect(),
@@ -2307,7 +2529,7 @@ impl App {
             },
             themes: &themes,
             settings_sections: &sections,
-            settings: palette_settings(),
+            settings: &settings,
         };
         let query = self.palette_query.text.clone();
         let items = self
@@ -2651,6 +2873,11 @@ impl App {
     pub fn shortcut(&mut self, event: &KeyEvent) -> bool {
         if self.panel == Some(Panel::Keybindings) && self.keys.recording.is_some() {
             return self.record_key(event);
+        }
+        if self.overlay == Overlay::ProjectScript
+            && self.script_form.as_ref().is_some_and(|form| form.capturing)
+        {
+            return crate::view::project_script::capture(self, event);
         }
         if event.key == Key::Escape {
             // An open thread menu, confirmation or rename takes its own Escape first.

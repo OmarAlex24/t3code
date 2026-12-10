@@ -1089,3 +1089,210 @@ fn malformed_orchestration_payloads_fail_without_panicking() {
     });
     assert!(serde_json::from_value::<OrchestrationV2DomainEvent>(no_clock).is_err());
 }
+
+// ── Wave 12: the Files surface, Settings → Secrets and project scripts ─────────────────────────
+
+/// Nightly's `ServerConfig` sample (`minimal`), as `server.getConfig` sends it.
+fn server_config() -> Value {
+    let golden = crate::load_golden_json("contracts/auth_server.json");
+    golden["schemas"]["ServerConfig"]["samples"]
+        .as_array()
+        .and_then(|samples| samples.iter().find(|sample| sample["name"] == "minimal"))
+        .map(|sample| sample["output"].clone())
+        .expect("the minimal ServerConfig sample")
+}
+
+#[test]
+fn project_file_reads_decode_nightlys_list_read_and_binary_shapes() {
+    use t3_client_runtime::client::ProjectEntryKind;
+    use t3_client_runtime::project_files::{
+        FileTree, children_of, decode_project_entries, decode_project_file, is_binary_failure,
+        list_entries_payload, read_file_payload,
+    };
+    // `ProjectListEntriesInput` / `ProjectReadFileInput` as `useDirectoryEntries` and the file
+    // panel send them.
+    assert_eq!(
+        list_entries_payload("/w/horizon", ""),
+        json!({ "cwd": "/w/horizon", "directoryPath": "" })
+    );
+    assert_eq!(
+        read_file_payload("/w/horizon", "src/lib.rs"),
+        json!({ "cwd": "/w/horizon", "relativePath": "src/lib.rs" })
+    );
+    // `ProjectListEntriesResult`: `ignored` optional; deeper entries a listing may carry drop.
+    let listed = decode_project_entries(&json!({
+        "entries": [
+            { "path": "src", "kind": "directory" },
+            { "path": "src/lib.rs", "kind": "file" },
+            { "path": "target", "kind": "directory", "ignored": true },
+            { "path": "Cargo.toml", "kind": "file", "ignored": false },
+        ],
+        "truncated": false,
+    }))
+    .expect("ProjectListEntriesResult");
+    assert_eq!(listed.entries.len(), 4);
+    assert!(listed.entries[2].ignored && !listed.entries[0].ignored);
+    let root = children_of("", &listed.entries);
+    assert_eq!(root.len(), 3, "src/lib.rs is not the root's");
+    let mut tree = FileTree::default();
+    tree.set_listing("", &listed.entries);
+    let rows = tree.rows();
+    assert_eq!(rows[0].kind, ProjectEntryKind::Directory);
+    assert_eq!(rows.last().map(|row| row.name.as_str()), Some("Cargo.toml"));
+    // `ProjectReadFileResult`: `exists` and `readOnly` absent on older servers.
+    let old = decode_project_file(&json!({
+        "relativePath": "src/lib.rs", "contents": "pub fn f() {}\n", "byteLength": 14,
+        "truncated": false,
+    }))
+    .expect("ProjectReadFileResult");
+    assert_eq!((old.exists, old.read_only), (None, None));
+    let large = decode_project_file(&json!({
+        "relativePath": "data.json", "contents": "{", "byteLength": 5_242_880,
+        "truncated": true, "exists": true, "readOnly": true,
+    }))
+    .expect("a truncated read");
+    assert!(large.truncated && large.read_only == Some(true));
+    // `ProjectReadFileError` with `failure: "binary_file"` is a preview, not a failure.
+    let binary = ClientError::Failed {
+        method: "projects.readFile".into(),
+        error: json!({ "_tag": "ProjectReadFileError", "cwd": "/w/horizon",
+                       "relativePath": "logo.png", "failure": "binary_file",
+                       "message": "Failed to read workspace file 'logo.png' in '/w/horizon'." }),
+    };
+    assert!(is_binary_failure(&binary));
+    let outside = ClientError::Failed {
+        method: "projects.readFile".into(),
+        error: json!({ "_tag": "ProjectReadFileError", "failure": "workspace_path_outside_root",
+                       "message": "outside" }),
+    };
+    assert!(!is_binary_failure(&outside));
+    for bad in [
+        json!(null),
+        json!({ "entries": {} }),
+        json!({ "entries": [] }),
+    ] {
+        decode_error(decode_project_entries(&bad), "project entries");
+    }
+    decode_error(
+        decode_project_file(&json!({ "relativePath": "a", "contents": 1 })),
+        "project file",
+    );
+}
+
+#[test]
+fn secret_providers_read_nightlys_flags_and_settings_without_values() {
+    use t3_client_runtime::secrets::{self, DraftTarget, SecretProviderDraft};
+    let mut config = server_config();
+    let plain: t3_contracts::server::ServerConfig =
+        serde_json::from_value(config.clone()).expect("ServerConfig");
+    assert!(!secrets::enabled(Some(&plain)), "unset flags are off");
+    config["featureFlags"] = json!({ "secretProviders": true });
+    config["secretProviderSettings"] = json!(true);
+    config["settings"]["secretProviders"] = json!({
+        "personal": { "kind": "one_password", "label": "Personal",
+                      "config": { "account": "my.1password.com" } },
+        "vault": { "kind": "hashicorp_vault", "label": "Vault",
+                   "config": { "address": "https://vault.example.com" } },
+        "broken": { "kind": "one_password", "label": "Broken", "config": { "account": "-x" } },
+    });
+    let config: t3_contracts::server::ServerConfig =
+        serde_json::from_value(config).expect("ServerConfig with secret providers");
+    assert!(secrets::enabled(Some(&config)) && secrets::settings_supported(&config));
+    let rows = secrets::providers(&config.settings);
+    let read: Vec<(&str, Option<&str>)> = rows
+        .iter()
+        .map(|row| (row.id.as_str(), row.account.as_deref()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("personal", Some("my.1password.com")),
+            ("vault", None),
+            ("broken", None)
+        ],
+        "an unknown kind or an account that no longer decodes reads as unsupported"
+    );
+    // `SecretProvidersPatch`: a provider whole, or `null` to drop it.
+    let (id, provider) = secrets::provider_from_draft(
+        &SecretProviderDraft {
+            name: "Work".into(),
+            account: "work.1password.com".into(),
+        },
+        &["personal".into()],
+        &DraftTarget::Add,
+    )
+    .expect("a valid draft");
+    assert_eq!(
+        Value::Object(secrets::patch(&id, Some(provider))),
+        json!({ "secretProviders": { "work": { "kind": "one_password", "label": "Work",
+                                               "config": { "account": "work.1password.com" } } } })
+    );
+    assert_eq!(
+        Value::Object(secrets::patch("personal", None)),
+        json!({ "secretProviders": { "personal": null } })
+    );
+}
+
+#[test]
+fn project_script_saves_match_nightlys_update_settings_patches() {
+    use t3_client_runtime::project_scripts::{ProjectScriptInput, next_scripts, scripts_patch};
+    use t3_client_runtime::wire::ShellStreamItem;
+    let input = ProjectScriptInput {
+        name: "Dev server".into(),
+        command: "bun dev".into(),
+        icon: "play".into(),
+        run_on_worktree_create: false,
+        wait_for_setup: false,
+        run_on_settle: true,
+        stop_on_settle: true,
+        preview_url: Some("http://localhost:5173".into()),
+        auto_open_preview: true,
+    };
+    for overrides in [false, true] {
+        let mut config = server_config();
+        config["environment"]["capabilities"]["projectSettingsOverrides"] = json!(overrides);
+        config["settings"]["projectSettingsOverrides"] = json!({
+            "p1": { "defaultModelSelection": null }
+        });
+        config["settings"]["projectScriptOverrides"] = json!({
+            "p1": [{ "id": "setup", "name": "Setup", "command": "bun i", "icon": "configure",
+                     "runOnWorktreeCreate": true, "runOnSettle": true }]
+        });
+        let store = t3_client_runtime::StoreHandle::new();
+        let snapshot = ShellStreamItem::decode(&json!({
+            "kind": "snapshot",
+            "snapshot": { "schemaVersion": 1, "snapshotSequence": 1, "threads": [],
+                          "archivedThreads": [], "projects": [] },
+        }))
+        .expect("a shell snapshot");
+        store.update(|state| {
+            state.apply_shell_item(snapshot);
+            state.set_config(serde_json::from_value(config).expect("ServerConfig"));
+        });
+        let (id, scripts, patch) = store.read(|state| {
+            let (id, scripts) = next_scripts(state, "p1", None, &input);
+            let patch = scripts_patch(state, "p1", scripts.clone());
+            (id, scripts, patch)
+        });
+        assert_eq!(id, "dev-server");
+        assert_eq!(
+            scripts,
+            [
+                json!({ "id": "setup", "name": "Setup", "command": "bun i", "icon": "configure",
+                        "runOnWorktreeCreate": true, "runOnSettle": false }),
+                json!({ "id": "dev-server", "name": "Dev server", "command": "bun dev",
+                        "icon": "play", "runOnWorktreeCreate": false, "runOnSettle": true,
+                        "stopOnSettle": true, "previewUrl": "http://localhost:5173",
+                        "autoOpenPreview": true }),
+            ],
+            "the new settle script takes the role over (`releaseClaimedRoles`)"
+        );
+        let expected = if overrides {
+            json!({ "projectSettingsOverrides": { "p1": {
+                "defaultModelSelection": null, "defaultProjectScripts": scripts } } })
+        } else {
+            json!({ "projectScriptOverrides": { "p1": scripts } })
+        };
+        assert_eq!(Value::Object(patch), expected, "overrides {overrides}");
+    }
+}

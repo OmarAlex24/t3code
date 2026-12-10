@@ -3,8 +3,9 @@
 
 Reads the web client (`apps/web/src`, `packages/*/src`) and the Rust UI crates and fails, with
 the missing entries named, when a structure Nightly ships has no Rust counterpart: the right
-split pane's surfaces and their keys, the Settings navigation, the thread details sections and
-the sidebar's primitives. Stdlib only, so `python3 -I` runs it.
+split pane's surfaces and their keys, which of them render a real surface rather than a stub,
+the pane's per-thread state, the Settings navigation and pages, the thread details sections and
+the project script dialog, and the sidebar's primitives. Stdlib only, so `python3 -I` runs it.
 
   audit_nightly_surface_parity.py [--repo ROOT] [--nightly-root DIR] [--self-test]
 
@@ -29,17 +30,17 @@ RUST_INSPECTOR = "rust/crates/t3-ui-rune/src/view/inspector.rs"
 RUST_SIDEBAR = "rust/crates/t3-ui-rune/src/view/sidebar.rs"
 RUST_SIDEBAR_MODEL = "rust/crates/t3-client-runtime/src/view_model/sidebar.rs"
 RUST_VIEW_MODEL = "rust/crates/t3-client-runtime/src/view_model.rs"
+RUST_FILES = "rust/crates/t3-ui-rune/src/view/files_surface.rs"
+RUST_SIDE_CHAT = "rust/crates/t3-ui-rune/src/view/side_chat.rs"
+RUST_SECRETS = "rust/crates/t3-ui-rune/src/view/settings/secrets.rs"
+RUST_SCRIPT = "rust/crates/t3-ui-rune/src/view/project_script.rs"
+RUST_FILES_MODEL = "rust/crates/t3-client-runtime/src/project_files.rs"
 
 WEB = "apps/web/src"
 WEB_COMPONENTS = f"{WEB}/components"
 
 # Gaps the native client tracks on purpose. Strict: a listed gap that no longer fails is stale.
-EXPECTED_GAPS = {
-    "settings-nav:/settings/secrets": (
-        "Secrets shows only when an environment enables secret providers; the native client "
-        "has no secrets page yet."
-    ),
-}
+EXPECTED_GAPS: dict[str, str] = {}
 
 # (check, Nightly file, Nightly markers, Rust file, Rust markers): every marker must appear.
 MARKER_CHECKS = [
@@ -77,6 +78,43 @@ MARKER_CHECKS = [
     ("sidebar:Listed lineage", "packages/contracts/src/orchestrationV2.ts",
      ["lineage.workflowStep !== true", 'lineage.relationshipToParent !== "subagent"'],
      RUST_VIEW_MODEL, ['"workflowStep"', '"sideChat"', 'Some("subagent")']),
+    ("surface-files:Explorer and reads", f"{WEB_COMPONENTS}/files/FileBrowserPanel.tsx",
+     ["Search files", "Refresh files", "Expand all folders"], RUST_FILES,
+     ['"Search files"', '"Refresh files"', '"Expand all folders"', "UtilityRequest::ProjectEntries",
+      "UtilityRequest::ReadProjectFile", "line_spans(lang"]),
+    ("surface-files:RPCs", "packages/contracts/src/rpc.ts",
+     ['"projects.listEntries"', '"projects.readFile"'], RUST_FILES_MODEL,
+     ['"projects.listEntries"', '"projects.readFile"', '"binary_file"']),
+    ("surface-side-chat:Pane", f"{WEB_COMPONENTS}/chat/SideThreadPane.tsx",
+     ["Delete side chat", "Close side chat", "This side chat was deleted."], RUST_SIDE_CHAT,
+     ['"Delete side chat"', '"Close side chat"', '"This side chat was deleted."',
+      "timeline::thread_rows"]),
+    ("surface-side-chat:Fork", "packages/client-runtime/src/operations/commands.ts",
+     ['sourcePoint: { type: "latest_stable" }', "sideChat: true"], RUST_APP,
+     ["UiCommand::ForkSideChat", "side_chat: Option<crate::view::side_chat::SideChat>"]),
+    ("right-panel:Per-thread state", f"{WEB}/rightPanelStore.ts",
+     ["byThreadKey: Record<string, ThreadRightPanelState>"], RUST_APP,
+     ["right_panels: HashMap<String, RightPanel>", "fn switch_right_panel(",
+      "self.switch_right_panel(Some(thread_id));"]),
+    ("settings:Secrets page", f"{WEB_COMPONENTS}/settings/SecretsSettings.tsx",
+     ["No secret providers configured.", "Add provider", "RedactedSensitiveText"], RUST_SECRETS,
+     ['"No secret providers configured."', '"Add provider"', "redacted_placeholder(value)",
+      '"Remove provider"']),
+    ("chat-details:Add project script dialog", f"{WEB_COMPONENTS}/projectScriptEditor.tsx",
+     ["Add Action", "Save action", "Run automatically on worktree creation"], RUST_SCRIPT,
+     ['"Add Action"', '"Save action"', '"Run automatically on worktree creation"',
+      "UiCommand::SaveSettings"]),
+]
+
+# (check, Rust file, patterns): none may match. The surfaces and dialogs above must not fall back
+# to the stubs they replaced.
+STUB_CHECKS = [
+    ("surface-files:No stub", RUST_SURFACES,
+     [r"Surface::Files\s*=>\s*unavailable\(", r"Browse this checkout's files in your editor"]),
+    ("surface-side-chat:No stub", RUST_SURFACES,
+     [r"Surface::SideChat\s*=>\s*unavailable\(", r"from the web or desktop app"]),
+    ("chat-details:No script stub", RUST_APP,
+     [r"no script editor yet", r"Add project scripts from the T3 Code web or desktop app"]),
 ]
 
 
@@ -189,12 +227,23 @@ def markers(nightly: Path, repo: Path) -> list[Result]:
     return results
 
 
+def stubs(repo: Path) -> list[Result]:
+    results = []
+    for check, rust_file, patterns in STUB_CHECKS:
+        rust = read(repo, rust_file)
+        problems = [f"{rust_file} still matches `{pattern}`"
+                    for pattern in patterns if re.search(pattern, rust)]
+        results.append(Result(check, problems))
+    return results
+
+
 def audit(repo: Path, nightly: Path, out=sys.stdout) -> int:
     if not (nightly / WEB).is_dir():
         print(f"SKIP: no {WEB} under {nightly}", file=out)
         return 0
     try:
-        results = surfaces(nightly, repo) + settings_nav(nightly, repo) + markers(nightly, repo)
+        results = (surfaces(nightly, repo) + settings_nav(nightly, repo)
+                   + markers(nightly, repo) + stubs(repo))
     except InputError as error:
         print(f"error: {error}", file=out)
         return 2
@@ -225,7 +274,8 @@ def audit(repo: Path, nightly: Path, out=sys.stdout) -> int:
 def self_test(repo: Path, nightly: Path) -> int:
     """The audit passes on a copy of the Rust sources and fails on each planted drift."""
     files = sorted({RUST_APP, RUST_SURFACES, RUST_SETTINGS, RUST_INSPECTOR, RUST_SIDEBAR,
-                    RUST_SIDEBAR_MODEL, RUST_VIEW_MODEL})
+                    RUST_SIDEBAR_MODEL, RUST_VIEW_MODEL, RUST_FILES, RUST_SIDE_CHAT,
+                    RUST_SECRETS, RUST_SCRIPT, RUST_FILES_MODEL})
     cases = [
         ("unmodified", None, None, None, 0),
         ("surfaces", RUST_APP, 'Self::SideChat => "Side chat",\n', "", "FAIL surfaces"),
@@ -233,6 +283,21 @@ def self_test(repo: Path, nightly: Path) -> int:
          "FAIL chat-details:Previous agents"),
         ("settings-nav", RUST_SETTINGS, 'Self::Archive => "archived",\n', "",
          "FAIL settings-nav:/settings/archived"),
+        ("secrets-nav", RUST_SETTINGS, 'Self::Secrets => "secrets",\n', "",
+         "FAIL settings-nav:/settings/secrets"),
+        ("files-stub", RUST_SURFACES, "Surface::Files => files_surface::surface(app, palette, width),",
+         'Surface::Files => unavailable(surface, "Soon.", palette),',
+         "FAIL surface-files:No stub"),
+        ("side-chat-stub", RUST_SURFACES, "_ => side_chat::surface(app, palette),",
+         '_ => unavailable(surface, "Ask from the web or desktop app.", palette),',
+         "FAIL surface-side-chat:No stub"),
+        ("global-pane", RUST_APP, "right_panels: HashMap<String, RightPanel>,",
+         "right_panel_by_thread: (),", "FAIL right-panel:Per-thread state"),
+        ("script-stub", RUST_APP, "crate::view::project_script::open(self, None);",
+         'push_notice("this client has no script editor yet");',
+         "FAIL chat-details:No script stub"),
+        ("secrets-page", RUST_SECRETS, '"No secret providers configured."', '"Nothing here."',
+         "FAIL settings:Secrets page"),
     ]
 
     class Sink:

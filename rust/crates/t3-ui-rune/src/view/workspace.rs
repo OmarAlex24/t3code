@@ -40,7 +40,8 @@ pub fn take_utility_answers(app: &mut App) -> bool {
     let issues = issues_panel::take_answers(app);
     let usage = app.usage.take_answer();
     let environments = crate::view::settings::environments::take_answers(app);
-    pull_requests || issues || usage || environments
+    let files = app.right_panel.files.take_answers();
+    pull_requests || issues || usage || environments || files
 }
 
 /// Reads what a utility view shows as it opens.
@@ -2206,6 +2207,9 @@ mod utility_view_tests {
                     t3_client_runtime::peer_links::PeerLinkList::default(),
                 )),
                 UtilityRequest::PeerUnlink { ticket, .. } => ticket.answer(Fetched::Ready(())),
+                UtilityRequest::ProjectEntries { .. }
+                | UtilityRequest::SearchProjectFiles { .. }
+                | UtilityRequest::ReadProjectFile { .. } => {}
             }
             answered.push(request);
         }

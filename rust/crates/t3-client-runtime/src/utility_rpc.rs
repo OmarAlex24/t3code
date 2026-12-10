@@ -1,4 +1,4 @@
-//! The read-only RPCs behind the Pull requests, Issues and Usage views (`pullRequests.list`,
+//! The read-only RPCs behind the Pull requests, Issues and Usage views and the Files surface (`pullRequests.list`,
 //! `issues.list`, `server.getUsageSummary` and the providers' `usageLimits`), decoded leniently
 //! so an older or partial server answers an empty view instead of an error, and the [`Feed`]
 //! their answers land in for the window.
@@ -11,9 +11,10 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use t3_contracts::DateTimeUtc;
 
-use crate::client::T3Client;
+use crate::client::{ProjectEntries, T3Client};
 use crate::error::ClientError;
 use crate::peer_links::{self, PeerLinkList};
+use crate::project_files::{self, FilePreview};
 use crate::store::ClientStore;
 use crate::wire::ProviderSummary;
 
@@ -276,10 +277,39 @@ pub enum UtilityRequest {
         /// Where the answer goes.
         ticket: Ticket<()>,
     },
+    /// `projects.listEntries`: one folder of a checkout, for the Files surface.
+    ProjectEntries {
+        /// The checkout.
+        cwd: String,
+        /// The folder, `""` for the root.
+        directory_path: String,
+        /// Where the answer goes.
+        ticket: Ticket<ProjectEntries>,
+    },
+    /// `projects.searchEntries`: the Files surface's filter.
+    SearchProjectFiles {
+        /// The checkout.
+        cwd: String,
+        /// What the filter holds.
+        query: String,
+        /// Where the answer goes.
+        ticket: Ticket<ProjectEntries>,
+    },
+    /// `projects.readFile`: the file the Files surface shows.
+    ReadProjectFile {
+        /// The checkout.
+        cwd: String,
+        /// The file, relative to it.
+        relative_path: String,
+        /// Where the answer goes.
+        ticket: Ticket<FilePreview>,
+    },
 }
 
 impl UtilityRequest {
     /// Runs the read against `client` and answers its ticket, unless a newer read replaced it.
+    // One arm per read, so every request's wire stays in one place.
+    #[allow(clippy::too_many_lines)]
     pub async fn run(self, client: &T3Client) {
         match self {
             Self::PullRequests { state, ticket } => {
@@ -366,6 +396,29 @@ impl UtilityRequest {
                     ticket.answer(peer_links::unlink_peer(client, &environment_id).await);
                 }
             }
+            Self::ProjectEntries {
+                cwd,
+                directory_path,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(project_files::list_entries(client, &cwd, &directory_path).await);
+                }
+            }
+            Self::SearchProjectFiles { cwd, query, ticket } => {
+                if ticket.is_current() {
+                    ticket.answer(project_files::search_entries(client, &cwd, &query).await);
+                }
+            }
+            Self::ReadProjectFile {
+                cwd,
+                relative_path,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(project_files::read_file(client, &cwd, &relative_path).await);
+                }
+            }
         }
     }
 
@@ -383,6 +436,10 @@ impl UtilityRequest {
             | Self::PeerUnlink { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::Usage { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::PeerLinks { ticket } => ticket.answer(Fetched::Failed(reason)),
+            Self::ProjectEntries { ticket, .. } | Self::SearchProjectFiles { ticket, .. } => {
+                ticket.answer(Fetched::Failed(reason));
+            }
+            Self::ReadProjectFile { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
         }
     }
 }

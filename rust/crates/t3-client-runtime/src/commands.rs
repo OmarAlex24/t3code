@@ -601,6 +601,27 @@ pub fn thread_fork(
     })
 }
 
+/// `thread.fork` into a hidden side chat (`forkSideChat`): from the thread's latest stable
+/// point, which works while it runs, titled `Side chat` for every viewer.
+#[must_use]
+pub fn thread_fork_side_chat(
+    command_id: &str,
+    source_thread_id: &str,
+    target_thread_id: &str,
+) -> Value {
+    json!({
+        "type": "thread.fork",
+        "commandId": command_id,
+        "createdBy": "user",
+        "creationSource": "web",
+        "sourceThreadId": source_thread_id,
+        "targetThreadId": target_thread_id,
+        "sourcePoint": { "type": "latest_stable" },
+        "sideChat": true,
+        "title": "Side chat",
+    })
+}
+
 /// `thread.delete`: removes a thread and its history for good.
 #[must_use]
 pub fn thread_delete(command_id: &str, thread_id: &str) -> Value {

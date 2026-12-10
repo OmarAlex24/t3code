@@ -476,6 +476,150 @@
           "timeline": "[data-testid=\"timeline\"]"
         }
       }
+    },
+    "surface-files": {
+      "description": "The right split pane's Files surface (FilePreviewPanel over FileBrowserPanel) on the Horizon worktree: the h-10 breadcrumb bar over a picked file, ReadOnlySourcePreview's highlighted, line-numbered Rust beside the 256pt FileExplorerPane, whose h-10 subheader holds refresh, Search files and expand-all over the projects.listEntries tree opened down to the file.",
+      "required_rects": ["sidebar", "header", "workspace", "surfaces", "surfaces/tabbar", "surfaces/tab/files", "surfaces/files", "surfaces/files/file-bar", "surfaces/files/breadcrumbs", "surfaces/files/copy-path", "surfaces/files/toggle-explorer", "surfaces/files/code", "surfaces/files/line/1", "surfaces/files/line/14", "surfaces/files/explorer", "surfaces/files/toolbar", "surfaces/files/refresh", "surfaces/files/search", "surfaces/files/expand-all", "surfaces/files/tree", "surfaces/files/row/crates", "surfaces/files/row/crates/horizon-core", "surfaces/files/row/crates/horizon-core/src", "surfaces/files/row/crates/horizon-core/src/pending.rs", "surfaces/files/row/README.md"],
+      "absent_rects": ["panel", "git", "surfaces/launcher", "surfaces/files/unavailable", "surfaces/files/binary", "surfaces/files/read-error", "surfaces/files/reading", "surfaces/files/loading", "surfaces/files/error"],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "workspace", "field": "w", "expect": 644, "tol": 1 },
+        { "key": "surfaces", "field": "x", "expect": 900, "tol": 1 },
+        { "key": "surfaces", "field": "w", "expect": 540, "tol": 1 },
+        { "key": "surfaces/tabbar", "field": "h", "expect": 52, "tol": 1 },
+        { "key": "surfaces/files/file-bar", "field": "h", "expect": 40, "tol": 1 },
+        { "key": "surfaces/files/file-bar", "field": "w", "expect": 540, "tol": 1 },
+        { "key": "surfaces/files/explorer", "field": "x", "expect": 1184, "tol": 1 },
+        { "key": "surfaces/files/explorer", "field": "w", "expect": 256, "tol": 1 },
+        { "key": "surfaces/files/toolbar", "field": "h", "expect": 40, "tol": 1 },
+        { "key": "surfaces/files/code", "field": "x", "expect": 900, "tol": 1 },
+        { "key": "surfaces/files/code", "field": "w", "expect": 284, "tol": 1 },
+        { "key": "surfaces/files/line/1", "field": "h", "expect": 20, "tol": 1 },
+        { "key": "surfaces/files/line/1", "field": "y", "expect": 100, "tol": 1 },
+        { "key": "surfaces/files/line/14", "field": "y", "expect": 360, "tol": 1 },
+        { "key": "surfaces/files/row/crates", "field": "h", "expect": 24, "tol": 1 },
+        { "key": "surfaces/files/row/crates/horizon-core/src/pending.rs", "field": "h", "expect": 24, "tol": 1 },
+        { "key": "surfaces/files/refresh", "field": "w", "expect": 24, "tol": 1 },
+        { "key": "surfaces/files/expand-all", "field": "w", "expect": 24, "tol": 1 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Files", "horizon-stack", "crates", "horizon-core", "src", "pending.rs", "lib.rs", "meeting.rs", "Cargo.toml", "README.md", "1", "14", "use std::collections::BTreeMap;", "pub struct Pending {"],
+      "required_substrings": ["Pending items from the Horizon meeting", "pub fn by_team"],
+      "forbidden_substrings": ["Browse this checkout's files in your editor", "Open a surface", "t3-fb741968"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]"
+        }
+      }
+    },
+    "surface-side-chat": {
+      "description": "The right split pane's Side chat surface (SideThreadPane for a sideChat fork of the Horizon thread): its h-9 bar with the title, Delete and Close, the side conversation's own timeline, and a composer whose draft is its own while the main composer stays empty.",
+      "required_rects": ["sidebar", "header", "workspace", "composer", "surfaces", "surfaces/tab/side-chat", "surfaces/side-chat", "surfaces/side-chat/header", "surfaces/side-chat/title", "surfaces/side-chat/delete", "surfaces/side-chat/close", "surfaces/side-chat/timeline", "surfaces/side-chat/composer", "surfaces/side-chat/editor", "surfaces/side-chat/model", "surfaces/side-chat/send", "turn/sc-u1", "turn/sc-u1/bubble", "turn/sc-a1", "turn/u1", "turn/a1"],
+      "absent_rects": ["panel", "surfaces/launcher", "surfaces/side-chat/unavailable", "surfaces/side-chat/starting", "surfaces/side-chat/deleted", "surfaces/side-chat/loading"],
+      "rect_checks": [
+        { "key": "workspace", "field": "w", "expect": 644, "tol": 1 },
+        { "key": "surfaces", "field": "x", "expect": 900, "tol": 1 },
+        { "key": "surfaces", "field": "w", "expect": 540, "tol": 1 },
+        { "key": "surfaces/side-chat/header", "field": "h", "expect": 36, "tol": 1 },
+        { "key": "surfaces/side-chat/header", "field": "y", "expect": 52, "tol": 1 },
+        { "key": "surfaces/side-chat/delete", "field": "w", "expect": 24, "tol": 1 },
+        { "key": "surfaces/side-chat/close", "field": "w", "expect": 24, "tol": 1 },
+        { "key": "surfaces/side-chat/send", "field": "w", "expect": 32, "tol": 1 },
+        { "key": "surfaces/side-chat/send", "field": "h", "expect": 32, "tol": 1 },
+        { "key": "surfaces/side-chat/composer", "field": "x", "expect": 912, "tol": 1 },
+        { "key": "surfaces/side-chat/composer", "field": "w", "expect": 516, "tol": 1 },
+        { "key": "surfaces/side-chat/timeline", "field": "y", "expect": 88, "tol": 1 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Side chat", "¿Quién es dueño de la migración de Linear?", "¿Y el acceso a Grafana?", "4 Neon", "Consolida los pendientes de la reunión de Horizon y dime qué PRs siguen abiertos."],
+      "required_substrings": ["La lleva infra", "la ordena primero por estar bloqueada"],
+      "forbidden_substrings": ["from the web or desktop app", "Open a surface", "Starting side chat"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]"
+        }
+      }
+    },
+    "settings-secrets": {
+      "description": "Settings > Secrets (SecretsSettingsPanel) with the secretProviders feature flag on: the Secrets nav row under Sharing & access, the Secret providers section with Add provider, and two 1Password providers whose accounts stay blurred (RedactedSensitiveText) behind Edit and Remove.",
+      "required_rects": ["settings", "settings/nav/scroll", "settings/header", "settings/nav/connections", "settings/nav/access", "settings/nav/secrets", "settings/section/secrets", "settings/row/secret-providers", "settings/secrets/add", "settings/secrets/personal", "settings/secrets/personal/account", "settings/secrets/personal/edit", "settings/secrets/personal/remove", "settings/secrets/horizon-team", "settings/secrets/horizon-team/account", "settings/secrets/horizon-team/edit", "settings/secrets/horizon-team/remove"],
+      "absent_rects": ["settings/nav/tools", "settings/secrets/empty", "settings/secrets/dialog", "settings/secrets/remove"],
+      "rect_checks": [
+        { "key": "settings/nav/scroll", "field": "w", "expect": 240, "tol": 4 },
+        { "key": "settings/header", "field": "h", "expect": 48, "tol": 4 },
+        { "key": "settings/nav/secrets", "field": "h", "expect": 32, "tol": 1 },
+        { "key": "settings/nav/secrets", "field": "y", "expect": 797, "tol": 1 },
+        { "key": "settings/nav/access", "field": "y", "expect": 761, "tol": 1 },
+        { "key": "settings/secrets/add", "field": "h", "expect": 28, "tol": 1 },
+        { "key": "settings/secrets/personal", "field": "h", "expect": 64, "tol": 2 },
+        { "key": "settings/secrets/horizon-team", "field": "h", "expect": 64, "tol": 2 },
+        { "key": "settings/row/secret-providers", "field": "w", "expect": 848, "tol": 2 }
+      ],
+      "metric_checks": [
+        { "metric": "modal_rect", "expect": [80, 40, 1280, 820], "tol": 6 },
+        { "metric": "nav_width", "expect": 240, "tol": 4 },
+        { "metric": "header_height", "expect": 48, "tol": 4 },
+        { "metric": "nav_visible_sections", "includes": ["general", "connections", "access", "secrets"], "excludes": ["tools"] },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Secrets", "Secret providers", "Add provider", "Personal", "Horizon team", "1Password ·", "Edit", "Remove", "Sharing & access"],
+      "required_substrings": [],
+      "forbidden_substrings": ["my.1password.com", "horizon-team.1password.eu", "Unsupported provider", "no secrets page"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/settings/secrets",
+        "wait_for": "[data-settings-section=\"/settings/secrets\"]",
+        "selectors": {
+          "settings": "[data-app-modal][aria-label=\"Settings\"]",
+          "settings/nav/secrets": "[data-settings-section=\"/settings/secrets\"]"
+        }
+      }
+    },
+    "project-script-modal": {
+      "description": "The details card's + Add project script opens ProjectScriptEditorDialog's Add Action over the Horizon chat: a 512pt dialog with Name and its 36pt icon picker, the captured Keybinding, Command, Preview URL, the five role switches, and Cancel / Save action.",
+      "required_rects": ["sidebar", "header", "workspace", "composer", "thread-details/inline", "thread-details/scripts/add", "project-script", "project-script/header", "project-script/title", "project-script/panel", "project-script/fields", "project-script/icon", "project-script/name", "project-script/keybinding", "project-script/command", "project-script/preview-url", "project-script/run-on-worktree-create", "project-script/wait-for-setup", "project-script/run-on-settle", "project-script/stop-on-settle", "project-script/auto-open-preview", "project-script/footer", "project-script/cancel", "project-script/save"],
+      "absent_rects": ["panel", "project-script/error", "project-script/icon-picker", "notice"],
+      "rect_checks": [
+        { "key": "project-script", "field": "w", "expect": 512, "tol": 1 },
+        { "key": "project-script/icon", "field": "w", "expect": 36, "tol": 1 },
+        { "key": "project-script/icon", "field": "h", "expect": 36, "tol": 1 },
+        { "key": "project-script/keybinding", "field": "h", "expect": 32, "tol": 1 },
+        { "key": "project-script/run-on-worktree-create", "field": "h", "expect": 37, "tol": 2 },
+        { "key": "project-script/auto-open-preview", "field": "h", "expect": 37, "tol": 2 },
+        { "key": "project-script/save", "field": "h", "expect": 28, "tol": 1 },
+        { "key": "project-script/cancel", "field": "h", "expect": 28, "tol": 1 },
+        { "key": "project-script/fields", "field": "w", "expect": 464, "tol": 1 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Add Action", "Actions are project-scoped commands you can run from the top bar or keybindings.", "Name", "Pruebas", "Keybinding", "Press shortcut", "Command", "cargo test -p horizon-core", "Preview URL (optional)", "Run automatically on worktree creation", "Wait for it to finish before the agent starts", "Run in the thread's worktree when the thread settles", "Stop this action when the thread settles", "Open preview automatically when this action runs", "Cancel", "Save action", "Add project script"],
+      "required_substrings": ["Press a shortcut. Use Backspace to clear."],
+      "forbidden_substrings": ["no script editor", "from the T3 Code web or desktop app"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]"
+        }
+      }
     }
   }
 }

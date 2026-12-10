@@ -13,7 +13,10 @@ use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{Bind, empty_state};
 use crate::view::pull_requests_panel::open_link;
 use crate::view::workspace::{pointer, titlebar_toggle};
-use crate::view::{ButtonLook, git_panel, glyph, inspector, kbd, mod_key, sidebar, terminal};
+use crate::view::{
+    ButtonLook, files_surface, git_panel, glyph, inspector, kbd, mod_key, side_chat, sidebar,
+    terminal,
+};
 
 /// `PREVIEW_PANEL_DEFAULT_WIDTH`.
 pub const PANE_WIDTH: f32 = 540.0;
@@ -478,22 +481,19 @@ fn content(app: &App, surface: Surface, palette: &Palette, width: f32) -> El {
                 palette,
             )
         }
-        Surface::Files => unavailable(
-            surface,
-            "Browse this checkout's files in your editor; Open in from the thread details opens it.",
-            palette,
-        ),
+        Surface::Files => files_surface::surface(app, palette, width),
         Surface::Browser => unavailable(surface, "Only available in the desktop app.", palette),
         Surface::Device => unavailable(
             surface,
             "Watch an iOS Simulator or Android Emulator from the desktop app.",
             palette,
         ),
-        Surface::SideChat => unavailable(
-            surface,
-            "Ask a side question while this thread keeps working, from the web or desktop app.",
-            palette,
-        ),
+        Surface::SideChat => match &app.right_panel.side_chat_error {
+            Some(error) if app.right_panel.side_chat.is_none() => {
+                unavailable(surface, error, palette)
+            }
+            _ => side_chat::surface(app, palette),
+        },
     }
 }
 

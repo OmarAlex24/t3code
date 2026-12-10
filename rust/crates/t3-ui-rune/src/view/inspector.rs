@@ -1002,28 +1002,52 @@ fn editor_items(model: &InspectorModel, preferred: Option<EditorId>, palette: &P
         .collect()
 }
 
+/// `ProjectScriptsControl`'s menu: each script with its Edit gear (shown under the pointer), then
+/// `+ Add project script`.
 fn script_items(model: &InspectorModel, palette: &Palette) -> Vec<El> {
-    if model.scripts.is_empty() {
-        return vec![disabled_item(
-            "thread-details/menu/no-scripts",
-            "No project scripts configured",
-            palette,
-        )];
-    }
-    model
+    let mut items: Vec<El> = model
         .scripts
         .iter()
         .map(|script| {
             let command = script.command.clone();
+            let id = script.id.clone();
+            let edit = el()
+                .key(format!("thread-details/menu/script/{}/edit", script.id))
+                .role("button")
+                .label(format!("Edit {}", script.name))
+                .help(format!("Edit {}", script.name))
+                .size(24.0, 24.0)
+                .center()
+                .radius(metrics::RADIUS_SM)
+                .cursor(rune::Cursor::Pointer)
+                .group_opacity(0.0, 1.0)
+                .hover_fill(palette.accent)
+                .on_press(move |app: &mut App| {
+                    app.details_menu = None;
+                    crate::view::project_script::open(app, Some(&id));
+                })
+                .child(glyph(&icons::SETTINGS, 14.0, palette.muted));
             menu_item(
                 &format!("thread-details/menu/script/{}", script.id),
                 Some(glyph(script_icon(&script.icon), 16.0, palette.muted)),
                 &script.name,
                 palette,
             )
+            .hover_group()
             .on_press(move |app: &mut App| app.run_project_script(&command))
+            .child(edit)
         })
-        .collect()
+        .collect();
+    items.push(
+        menu_item(
+            "thread-details/menu/script-add",
+            Some(glyph(&icons::PLUS, 16.0, palette.muted)),
+            "Add project script",
+            palette,
+        )
+        .on_press(App::add_project_script),
+    );
+    items
 }
 
 fn branch_items(model: &InspectorModel, palette: &Palette) -> Vec<El> {
