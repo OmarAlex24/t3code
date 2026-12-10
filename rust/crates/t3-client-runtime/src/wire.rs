@@ -559,6 +559,13 @@ pub struct ModelFavorite {
 }
 
 /// The server settings a native client shows and edits; every other key stays on the server.
+/// `usageLimitsShowUsed`: whether usage bars show the used amount instead of the remaining. A
+/// newtype so the settings struct stays under clippy's excessive-bools bar; on the wire it is a
+/// plain boolean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(transparent)]
+pub struct UsageLimitsShowUsed(pub bool);
+
 /// Missing keys read as the server's defaults (`packages/contracts/src/settings.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -582,6 +589,16 @@ pub struct ServerSettings {
     pub provider_instances: Map<String, Value>,
     /// `usageLimitSources`: the usage hubs and HTTP quota sources, by id.
     pub usage_limit_sources: Map<String, Value>,
+    /// `fontFamilySans`: the sans-serif font stack; empty means the system default.
+    pub font_family_sans: String,
+    /// `fontFamilyCode`: the monospace font stack; empty means the system default.
+    pub font_family_code: String,
+    /// `fontFamilyComposer`: the composer's font stack; empty means the system default.
+    pub font_family_composer: String,
+    /// `fontFamilyTerminal`: the terminal's font stack; empty means the system default.
+    pub font_family_terminal: String,
+    /// `usageLimitsShowUsed`: whether usage bars show the used amount instead of the remaining.
+    pub usage_limits_show_used: UsageLimitsShowUsed,
 }
 
 impl Default for ServerSettings {
@@ -596,6 +613,11 @@ impl Default for ServerSettings {
             worktrees_directory: String::new(),
             provider_instances: Map::new(),
             usage_limit_sources: Map::new(),
+            font_family_sans: String::new(),
+            font_family_code: String::new(),
+            font_family_composer: String::new(),
+            font_family_terminal: String::new(),
+            usage_limits_show_used: UsageLimitsShowUsed::default(),
         }
     }
 }

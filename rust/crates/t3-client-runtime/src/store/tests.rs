@@ -898,3 +898,45 @@ fn a_hidden_live_item_stays_hidden_when_its_page_arrives() {
         .collect();
     assert_eq!(rows, ["i3", "i5", "i6"]);
 }
+
+#[test]
+fn notices_expire_by_their_ttl() {
+    use crate::store::{ClientStore, NoticeTone};
+    let mut store = ClientStore::new();
+    store.push_notice_at(NoticeTone::Info, "saved", 1_000);
+    assert_eq!(
+        store.notice_expires_at_ms(),
+        Some(1_000 + 5_000),
+        "info lasts five seconds"
+    );
+    assert!(!store.expire_notice_if_due(5_999));
+    assert!(store.notice().is_some());
+    assert!(store.expire_notice_if_due(6_000));
+    assert!(store.notice().is_none(), "the notice expired");
+
+    store.push_notice_at(NoticeTone::Error, "failed", 1_000);
+    assert_eq!(
+        store.notice_expires_at_ms(),
+        Some(1_000 + 8_000),
+        "errors last eight seconds"
+    );
+    assert!(!store.expire_notice_if_due(8_999));
+    assert!(store.expire_notice_if_due(9_000));
+
+    store.push_notice(NoticeTone::Info, "stamped now");
+    let notice = store.notice().expect("a notice");
+    assert!(
+        notice.created_at_ms > 0,
+        "push_notice stamps the real clock"
+    );
+    assert_eq!(
+        notice.duration_ms,
+        Some(crate::store::DEFAULT_NOTICE_DURATION_MS)
+    );
+    store.dismiss_notice(notice.id);
+    assert_eq!(
+        store.notice_expires_at_ms(),
+        None,
+        "a dismissed notice never expires"
+    );
+}

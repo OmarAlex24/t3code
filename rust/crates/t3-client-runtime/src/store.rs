@@ -53,6 +53,9 @@ impl ConnectionStatus {
 }
 
 /// A notice's tone.
+///
+/// `Success` and `Warning` from the product spec wait for a wave that can teach the Rune client's
+/// exhaustive match of this enum about them; adding them here first would not compile there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeTone {
     /// Something went through.
@@ -60,6 +63,12 @@ pub enum NoticeTone {
     /// Something failed.
     Error,
 }
+
+/// How long an info notice lasts.
+pub const DEFAULT_NOTICE_DURATION_MS: u64 = 5_000;
+
+/// How long an error notice lasts.
+pub const DEFAULT_ERROR_NOTICE_DURATION_MS: u64 = 8_000;
 
 /// A transient message about a user action (a refused command, a saved form).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +79,10 @@ pub struct Notice {
     pub tone: NoticeTone,
     /// The message.
     pub text: String,
+    /// When the notice was pushed, in Unix milliseconds.
+    pub created_at_ms: i64,
+    /// How long the notice lasts; `None` keeps it until dismissed.
+    pub duration_ms: Option<u64>,
 }
 
 /// Where saving the settings stands.
@@ -492,6 +505,7 @@ pub struct ClientStore {
     archived_threads: Option<Vec<OrchestrationV2ThreadShell>>,
     archive_stale: bool,
     settings: Option<ServerSettings>,
+    usage_limit_sources: Vec<crate::usage_limits::UsageLimitSourceSnapshot>,
     settings_save: SettingsSave,
     notice: Option<Notice>,
     next_notice: u64,
@@ -519,6 +533,11 @@ pub struct ClientStore {
     live_t3_server: Option<LiveT3Server>,
     revision: u64,
     view_revision: u64,
+}
+
+/// When a notice pushed at `created_at_ms` with lifetime `duration_ms` expires.
+fn notice_expires_at(created_at_ms: i64, duration_ms: u64) -> i64 {
+    created_at_ms.saturating_add(i64::try_from(duration_ms).unwrap_or(i64::MAX))
 }
 
 impl ClientStore {
@@ -715,21 +734,86 @@ impl ClientStore {
         }
     }
 
+    /// Records the usage-limit sources the config stream last carried.
+    pub fn set_usage_limit_sources(
+        &mut self,
+        sources: Vec<crate::usage_limits::UsageLimitSourceSnapshot>,
+    ) {
+        if self.usage_limit_sources != sources {
+            self.usage_limit_sources = sources;
+            self.changed();
+        }
+    }
+
+    /// The usage-limit sources the config stream last carried.
+    #[must_use]
+    pub fn usage_limit_sources(&self) -> &[crate::usage_limits::UsageLimitSourceSnapshot] {
+        &self.usage_limit_sources
+    }
+
     /// The notice a UI shows, if any.
     #[must_use]
     pub fn notice(&self) -> Option<&Notice> {
         self.notice.as_ref()
     }
 
-    /// Shows a notice, replacing the one before it.
+    /// Shows a notice, replacing the one before it, stamped with the real clock.
     pub fn push_notice(&mut self, tone: NoticeTone, text: impl Into<String>) {
+        let now_ms = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_millis()),
+        )
+        .unwrap_or(i64::MAX);
+        self.push_notice_at(tone, text, now_ms);
+    }
+
+    /// Shows a notice stamped `created_at_ms`, replacing the one before it, with the tone's
+    /// default lifetime.
+    pub fn push_notice_at(
+        &mut self,
+        tone: NoticeTone,
+        text: impl Into<String>,
+        created_at_ms: i64,
+    ) {
         self.next_notice += 1;
+        let duration_ms = match tone {
+            NoticeTone::Info => DEFAULT_NOTICE_DURATION_MS,
+            NoticeTone::Error => DEFAULT_ERROR_NOTICE_DURATION_MS,
+        };
         self.notice = Some(Notice {
             id: self.next_notice,
             tone,
             text: text.into(),
+            created_at_ms,
+            duration_ms: Some(duration_ms),
         });
         self.changed();
+    }
+
+    /// Clears the notice if its lifetime has passed by `now_ms`; true if it did.
+    pub fn expire_notice_if_due(&mut self, now_ms: i64) -> bool {
+        let due = self.notice.as_ref().is_some_and(|notice| {
+            notice
+                .duration_ms
+                .is_some_and(|duration| notice_expires_at(notice.created_at_ms, duration) <= now_ms)
+        });
+        if due {
+            self.notice = None;
+            self.changed();
+        }
+        due
+    }
+
+    /// When the shown notice expires, in Unix milliseconds; `None` with no notice or one that
+    /// never expires.
+    #[must_use]
+    pub fn notice_expires_at_ms(&self) -> Option<i64> {
+        self.notice.as_ref().and_then(|notice| {
+            notice
+                .duration_ms
+                .map(|duration| notice_expires_at(notice.created_at_ms, duration))
+        })
     }
 
     /// Dismisses notice `id`; a newer notice stays.

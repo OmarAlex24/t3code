@@ -205,6 +205,52 @@ impl SettingsDraft {
     }
 }
 
+/// The font families a client reads from the server settings (`FontFamilyPreference`: at most
+/// 200 characters and no control characters; anything else reads as empty, the system default).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FontFamilyPreferences {
+    /// `fontFamilySans`.
+    pub sans: String,
+    /// `fontFamilyCode`.
+    pub code: String,
+    /// `fontFamilyComposer`.
+    pub composer: String,
+    /// `fontFamilyTerminal`.
+    pub terminal: String,
+}
+
+/// The longest font family a setting accepts, in bytes (`FontFamilyPreference`).
+pub const MAX_FONT_FAMILY_BYTES: usize = 200;
+
+/// Sanitizes one font family setting: trimmed, and empty when overlong or holding control
+/// characters, so a bad value falls back to the system default instead of breaking the UI.
+#[must_use]
+pub fn sanitize_font_family(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.chars().any(char::is_control) || trimmed.len() > MAX_FONT_FAMILY_BYTES {
+        return String::new();
+    }
+    trimmed.to_owned()
+}
+
+/// The font families the server settings carry, sanitized (`read_font_families`).
+#[must_use]
+pub fn read_font_families(settings: &ServerSettings) -> FontFamilyPreferences {
+    FontFamilyPreferences {
+        sans: sanitize_font_family(&settings.font_family_sans),
+        code: sanitize_font_family(&settings.font_family_code),
+        composer: sanitize_font_family(&settings.font_family_composer),
+        terminal: sanitize_font_family(&settings.font_family_terminal),
+    }
+}
+
+/// Whether usage bars show the used amount instead of the remaining (`usageLimitsShowUsed`);
+/// false by default.
+#[must_use]
+pub fn usage_limits_show_used(settings: &ServerSettings) -> bool {
+    settings.usage_limits_show_used.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +316,37 @@ mod tests {
             trimmed,
             ["/", "/srv/a", "C:\\", "C:\\code", "\\\\host\\share"]
         );
+    }
+
+    #[test]
+    fn font_families_sanitize_to_the_system_default() {
+        let mut settings = ServerSettings::default();
+        assert_eq!(
+            read_font_families(&settings),
+            FontFamilyPreferences::default(),
+            "empty means the system default"
+        );
+        settings.font_family_sans = "  Inter, system-ui  ".into();
+        settings.font_family_code = "JetBrains Mono".into();
+        settings.font_family_composer = "a".repeat(MAX_FONT_FAMILY_BYTES + 1);
+        settings.font_family_terminal = "has\u{0}control".into();
+        let families = read_font_families(&settings);
+        assert_eq!(families.sans, "Inter, system-ui", "trimmed");
+        assert_eq!(families.code, "JetBrains Mono");
+        assert!(
+            families.composer.is_empty(),
+            "an overlong family falls back"
+        );
+        assert!(families.terminal.is_empty(), "control characters fall back");
+    }
+
+    #[test]
+    fn usage_bars_show_used_only_when_asked() {
+        let settings = ServerSettings::default();
+        assert!(!usage_limits_show_used(&settings), "off by default");
+        let mut settings = settings;
+        settings.usage_limits_show_used = crate::wire::UsageLimitsShowUsed(true);
+        assert!(usage_limits_show_used(&settings));
     }
 
     #[test]

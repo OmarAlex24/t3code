@@ -14,6 +14,7 @@ use tokio::sync::{Notify, watch};
 
 use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token};
 use crate::client::T3Client;
+use crate::config_stream;
 use crate::error::ClientError;
 use crate::local_server::{
     PROBE_TIMEOUT, discover_live_t3_server, discover_running_server, is_loopback, live_t3_home,
@@ -372,7 +373,13 @@ impl Session {
         }
         let resume = store.read(ClientStore::resume_cursor);
         self.client.send_replace(Some(client.clone()));
+        // The config stream is the shell sync's live companion; it ends with the connection.
+        let config_stream = tokio::spawn(config_stream::follow_server_config(
+            client.clone(),
+            store.clone(),
+        ));
         let end = sync::run_shell_sync(client, store, resume).await;
+        config_stream.abort();
         self.client.send_replace(None);
         let ended_live = store.read(ClientStore::connection) == ConnectionStatus::Live;
         let reason = match end {

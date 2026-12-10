@@ -16,6 +16,11 @@ use crate::error::ClientError;
 use crate::peer_links::{self, PeerLinkList};
 use crate::project_files::{self, FilePreview};
 use crate::store::ClientStore;
+use crate::usage_limits::{
+    ExternalUsageLink, HttpQuotaSource, LimitPool, UsageLimitSourceSnapshot,
+    collect_external_usage_links, collect_http_quota_sources, collect_limit_accounts,
+    collect_limit_pools, decode_usage_limit_sources,
+};
 use crate::wire::ProviderSummary;
 
 /// Rows per repository a listing asks for (`PullRequestListInput.limit`, `IssueListInput.limit`).
@@ -2200,6 +2205,19 @@ pub struct UsageReport {
     pub window: UsageWindow,
 }
 
+/// What the usage fetch read from the server: the providers, their limit sources, and the
+/// window's totals.
+struct UsageInputs {
+    /// The provider snapshots.
+    providers: Vec<Value>,
+    /// The config's `usageLimitSources`.
+    usage_limit_sources: Value,
+    /// The window the totals cover.
+    window: UsageWindow,
+    /// The usage summary, or why it failed.
+    summary: Result<Value, ClientError>,
+}
+
 /// The providers' limits and the window's usage; `refresh` probes the limits again first.
 pub async fn load_usage(
     client: &T3Client,
@@ -2207,36 +2225,112 @@ pub async fn load_usage(
     now_ms: i64,
     refresh: bool,
 ) -> Fetched<UsageReport> {
+    match usage_inputs(client, days, now_ms, refresh).await {
+        Err(error) => Fetched::from_result(Err(error)),
+        Ok(inputs) => Fetched::Ready(UsageReport {
+            limits: provider_limits(&inputs.providers),
+            totals: Fetched::from_result(
+                inputs
+                    .summary
+                    .and_then(|value| decode_usage_summary(&value)),
+            ),
+            window: inputs.window,
+        }),
+    }
+}
+
+/// The usage report plus the pooled limit data the server's usage-limit sources carry.
+/// [`UsageReport`] itself stays as it is: the Rune client builds it with exactly its three
+/// fields, and this wave cannot edit that crate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PooledUsageReport {
+    /// The providers' limits, totals and window.
+    pub report: UsageReport,
+    /// The usage-limit sources the server config carries.
+    pub usage_limit_sources: Vec<UsageLimitSourceSnapshot>,
+    /// The pooled accounts and windows, by driver.
+    pub limit_pools: Vec<LimitPool>,
+    /// The HTTP quota sources worth showing.
+    pub http_quota_sources: Vec<HttpQuotaSource>,
+    /// The providers' external usage dashboards.
+    pub external_usage_links: Vec<ExternalUsageLink>,
+}
+
+/// As [`load_usage`], with the pooled limit accounts, pools, quota sources and external links
+/// the usage-limit sources carry.
+pub async fn load_usage_pooled(
+    client: &T3Client,
+    days: u16,
+    now_ms: i64,
+    refresh: bool,
+) -> Fetched<PooledUsageReport> {
+    match usage_inputs(client, days, now_ms, refresh).await {
+        Err(error) => Fetched::from_result(Err(error)),
+        Ok(inputs) => {
+            let sources = decode_usage_limit_sources(Some(&inputs.usage_limit_sources));
+            Fetched::Ready(PooledUsageReport {
+                report: UsageReport {
+                    limits: provider_limits(&inputs.providers),
+                    totals: Fetched::from_result(
+                        inputs
+                            .summary
+                            .and_then(|value| decode_usage_summary(&value)),
+                    ),
+                    window: inputs.window,
+                },
+                usage_limit_sources: sources.clone(),
+                limit_pools: collect_limit_pools(&collect_limit_accounts(
+                    &inputs.providers,
+                    &sources,
+                )),
+                http_quota_sources: collect_http_quota_sources(&sources),
+                external_usage_links: collect_external_usage_links(&inputs.providers),
+            })
+        }
+    }
+}
+
+/// Refreshes the limits when asked, then reads the config and the usage summary.
+async fn usage_inputs(
+    client: &T3Client,
+    days: u16,
+    now_ms: i64,
+    refresh: bool,
+) -> Result<UsageInputs, ClientError> {
     if refresh
         && let Err(error) = client
             .connection()
-            .call("server.refreshProviders", json!({ "limitsOnly": true }))
+            .call(
+                "server.refreshProviders",
+                json!({ "limitsOnly": true, "fresh": true }),
+            )
             .await
     {
         tracing::debug!(%error, "the limits refresh failed; showing the last ones");
     }
-    let config = match client
+    let config = client
         .connection()
         .call("server.getConfig", json!({}))
-        .await
-    {
-        Ok(config) => config,
-        Err(error) => return Fetched::from_result(Err(error)),
-    };
+        .await?;
     let providers = config
         .get("providers")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
+        .cloned()
         .unwrap_or_default();
+    let usage_limit_sources = config
+        .get("usageLimitSources")
+        .cloned()
+        .unwrap_or(Value::Null);
     let window = UsageWindow::new(days, now_ms);
     let summary = client
         .connection()
         .call("server.getUsageSummary", window.payload(refresh))
         .await;
-    Fetched::Ready(UsageReport {
-        limits: provider_limits(providers),
-        totals: Fetched::from_result(summary.and_then(|value| decode_usage_summary(&value))),
+    Ok(UsageInputs {
+        providers,
+        usage_limit_sources,
         window,
+        summary,
     })
 }
 
@@ -3079,7 +3173,7 @@ mod tests {
             ]
         );
         assert_eq!(asked[1].1, json!({ "state": "closed", "limit": 50 }));
-        assert_eq!(asked[2].1, json!({ "limitsOnly": true }));
+        assert_eq!(asked[2].1, json!({ "limitsOnly": true, "fresh": true }));
         assert_eq!(asked[4].1["sinceDay"], json!("2026-12-02"));
     }
 
@@ -3432,5 +3526,48 @@ mod tests {
         }))
         .expect("an issue");
         assert_eq!(links.issue(&issue), Some("t-new"));
+    }
+
+    #[tokio::test]
+    async fn the_pooled_usage_read_carries_the_limit_sources() {
+        let (client, server) = fake_server(vec![
+            ExitEncoded::Success { value: json!({}) },
+            ExitEncoded::Success {
+                value: json!({
+                    "providers": [{
+                        "instanceId": "claude", "driver": "claudeAgent", "label": "Claude",
+                        "enabled": true, "installed": true, "availability": "available",
+                        "usageLimits": {
+                            "checkedAt": "2026-12-08T09:00:00.000Z",
+                            "windows": [{ "id": "primary", "kind": "session", "label": "5h limit", "usedPercent": 25 }],
+                        },
+                    }],
+                    "usageLimitSources": [{
+                        "id": "hub", "kind": "cliproxy", "label": "Hub",
+                        "accounts": [{ "id": "a.json", "driver": "claudeAgent", "email": "dev@example.com",
+                            "usageLimits": {
+                                "checkedAt": "2026-12-08T09:00:00.000Z",
+                                "windows": [{ "id": "primary", "kind": "session", "label": "5h limit", "usedPercent": 10 }],
+                            } }],
+                    }],
+                }),
+            },
+            ExitEncoded::Success {
+                value: json!({ "buckets": [], "sources": [] }),
+            },
+        ]).await;
+        let pooled = match load_usage_pooled(&client, 7, 1_733_654_400_000, true).await {
+            Fetched::Ready(report) => report,
+            other => panic!("expected a report, got {other:?}"),
+        };
+        assert_eq!(
+            pooled.usage_limit_sources.len(),
+            1,
+            "the config's sources decode"
+        );
+        assert_eq!(pooled.report.limits.len(), 1, "the provider row survives");
+        assert_eq!(pooled.limit_pools.len(), 1, "the accounts pool by driver");
+        let asked = server.await.expect("the server answered");
+        assert_eq!(asked[0].1, json!({ "limitsOnly": true, "fresh": true }));
     }
 }
