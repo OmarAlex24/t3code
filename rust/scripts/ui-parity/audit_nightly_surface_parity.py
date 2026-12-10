@@ -46,6 +46,7 @@ RUST_OVERLAYS = "rust/crates/t3-ui-rune/src/view/overlays.rs"
 RUST_LIVE = "rust/crates/t3-ui-rune/src/view/settings/live.rs"
 RUST_PROVIDERS = "rust/crates/t3-ui-rune/src/view/settings/providers.rs"
 RUST_SECTIONS = "rust/crates/t3-ui-rune/src/view/settings/sections.rs"
+RUST_APPEARANCE = "rust/crates/t3-ui-rune/src/view/settings/appearance.rs"
 RUST_USAGE = "rust/crates/t3-ui-rune/src/view/usage_modal.rs"
 RUST_LIB = "rust/crates/t3-ui-rune/src/lib.rs"
 RUST_STORE = "rust/crates/t3-client-runtime/src/store.rs"
@@ -59,7 +60,7 @@ WEB_COMPONENTS = f"{WEB}/components"
 # into PASS and the dead-gap detector forces the entry out until EXPECTED_GAPS is empty again.
 EXPECTED_GAPS: dict[str, str] = {
     "trademark/r3-branding": "Wave 13 Ola B lane L0: build-macos-app.sh must ship R3.app with a "
-    "non-T3 bundle ID (codes.r3.*) and the R3 icon (no assets/nightly/ fallback), and "
+    "non-T3 bundle ID (dev.omaralex.r3) and the R3 icon (no assets/nightly/ fallback), and "
     "t3-ui-rune must title its window R3 (lib.rs), mark the sidebar wordmark R3 and carry a "
     "prominent unofficial attribution in Settings → About.",
     "ui/typography-global-scaling": "Wave 13 Ola B lane L1: palette.ui(...) must scale the type "
@@ -191,7 +192,7 @@ DEEP_MARKER_CHECKS = [
        ["fontFamilySans", "fontFamilyCode"])],
      [(RUST_TIMELINE, ["palette.ui("]), (RUST_COMPOSER, ["palette.ui("]),
       (RUST_SIDEBAR, ["palette.ui("]), (RUST_INSPECTOR, ["palette.ui("]),
-      (RUST_SECTIONS, ["fontFamilySans", "fontFamilyCode"])]),
+      (RUST_APPEARANCE, ["fontFamilySans", "fontFamilyCode"])]),
     ("ui/new-thread-project-picker",
      [(f"{WEB_COMPONENTS}/chat/DraftHeroProjectHeading.tsx",
        ["What should we build in"])],
@@ -222,7 +223,7 @@ DEEP_MARKER_CHECKS = [
 
 # trademark/r3-branding: the build script and app chrome must carry R3, never the T3 marks.
 TRADEMARK_POSITIVES = [
-    (RUST_BUILD_SH, ["R3.app", "codes.r3."]),
+    (RUST_BUILD_SH, ["R3.app", "dev.omaralex.r3"]),
     (RUST_LIB, ['AppSpec::new("R3"']),
     (RUST_SIDEBAR, ['text("R3")']),
     (RUST_LIVE, ["unofficial"]),
@@ -435,7 +436,7 @@ AUDITED_FILES = sorted({
     RUST_APP, RUST_SURFACES, RUST_SETTINGS, RUST_INSPECTOR, RUST_SIDEBAR, RUST_SIDEBAR_MODEL,
     RUST_VIEW_MODEL, RUST_FILES, RUST_SIDE_CHAT, RUST_SECRETS, RUST_SCRIPT, RUST_FILES_MODEL,
     RUST_PARTS, RUST_COMPOSER, RUST_TIMELINE, RUST_WORKSPACE, RUST_OVERLAYS, RUST_LIVE,
-    RUST_PROVIDERS, RUST_SECTIONS, RUST_USAGE, RUST_LIB, RUST_STORE, RUST_BUILD_SH,
+    RUST_PROVIDERS, RUST_SECTIONS, RUST_APPEARANCE, RUST_USAGE, RUST_LIB, RUST_STORE, RUST_BUILD_SH,
 })
 
 
@@ -509,8 +510,8 @@ def self_test(repo: Path, nightly: Path) -> int:
             (RUST_COMPOSER, "fn send_button(", "// palette.ui(\nfn send_button("),
             (RUST_SIDEBAR, 'text("T3")', 'text("T3") // palette.ui('),
             (RUST_INSPECTOR, "fn hover_surface(", "// palette.ui(\nfn hover_surface("),
-            (RUST_SECTIONS, "pub fn all()",
-             "// fontFamilySans fontFamilyCode\npub fn all()")), 1,
+            (RUST_APPEARANCE, "pub static FONT_SIZES:",
+             "// fontFamilySans fontFamilyCode\npub static FONT_SIZES:")), 1,
          ["FAIL stale-gap:ui/typography-global-scaling"]),
         ("new-thread-flip", plant(
             (RUST_APP, "pub fn new_thread(&mut self) {",
@@ -538,7 +539,7 @@ def self_test(repo: Path, nightly: Path) -> int:
          ["FAIL stale-gap:usage/limits-pooled-parity"]),
         ("trademark-flip", plant(
             (RUST_BUILD_SH, "T3 Code.app", "R3.app"),
-            (RUST_BUILD_SH, "codes.t3.rune", "codes.r3.rune"),
+            (RUST_BUILD_SH, "codes.t3.rune", "dev.omaralex.r3"),
             (RUST_BUILD_SH, 'ICON_PNG="$ROOT/assets/nightly/nightly-macos-1024.png"',
              'ICON_PNG="$ROOT/rust/assets/rust-macos-1024.png"'),
             (RUST_LIB, 'AppSpec::new("T3 Code"', 'AppSpec::new("R3"'),
