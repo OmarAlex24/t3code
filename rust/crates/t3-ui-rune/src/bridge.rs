@@ -641,6 +641,11 @@ fn refuse_offline(store: &StoreHandle, command: &UiCommand) {
     if matches!(command, UiCommand::WatchSideChat { .. }) {
         return;
     }
+    // The pane says it inline, with its own Try again, and reads again once the window is live.
+    if let UiCommand::OpenLinkedThread(session) = command {
+        session.refuse(&ClientError::Closed);
+        return;
+    }
     store.update(|state| {
         state.push_notice(
             NoticeTone::Error,
@@ -1200,6 +1205,33 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
     dispatch(client, store, what, wire);
 }
 
+/// `projects.mutate` `project.update` with `pinned`, in the background; a refusal is a notice.
+fn set_project_pinned(
+    client: &T3Client,
+    store: &StoreHandle,
+    command_id: String,
+    project_id: String,
+    pinned: bool,
+) {
+    let (client, store) = (client.clone(), store.clone());
+    tokio::spawn(async move {
+        let mutation = serde_json::json!({
+            "type": "project.update",
+            "commandId": command_id,
+            "projectId": project_id,
+            "pinned": pinned,
+        });
+        if let Err(error) = client.mutate_project(mutation).await {
+            let what = if pinned {
+                "Could not pin the project"
+            } else {
+                "Could not unpin the project"
+            };
+            notice(&store, what, &error);
+        }
+    });
+}
+
 /// The other requests, each in the background; a failure the user should see is a notice.
 fn request(client: &T3Client, store: &StoreHandle, command_id: String, command: UiCommand) {
     match command {
@@ -1230,6 +1262,10 @@ fn request(client: &T3Client, store: &StoreHandle, command_id: String, command: 
                 }
             });
         }
+        UiCommand::SetProjectPinned { project_id, pinned } => {
+            set_project_pinned(client, store, command_id, project_id, pinned);
+        }
+        UiCommand::OpenLinkedThread(session) => drop(tokio::spawn(session.run(client.clone()))),
         UiCommand::LoadArchived => {
             spawn_logged(
                 client,
