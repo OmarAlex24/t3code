@@ -19,7 +19,7 @@ use super::pull_requests_panel::{
 use crate::app::{App, UiCommand};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::parts::{self, Bind, Tone, banner, empty_state, fade, link_chip};
+use crate::view::parts::{self, Bind, Tone, banner, crumb_scope, empty_state, fade, number_link};
 use crate::view::{ButtonLook, glyph, icon_button, syntax, timeline};
 
 /// The list beside an open item (`~360–400pt`), before it gives way on a narrow window.
@@ -526,6 +526,41 @@ fn issue_row<S: 'static>(
     palette: &Palette,
 ) -> El {
     let key = row_key(entry);
+    let mut meta = vec![author(
+        format!("{key}/author"),
+        entry.author.as_ref().map(|author| author.login.as_str()),
+        palette,
+    )];
+    if show_scope {
+        meta.push(scope_text(entry, palette));
+    }
+    meta.extend(labels(&key, &entry.labels, palette));
+    let lines = row_lines(
+        &entry.display_key,
+        &entry.title,
+        Vec::new(),
+        row_status(&key, entry, palette),
+        meta,
+        age(format!("{key}/age"), entry.updated_at, cx.now_ms, palette),
+        palette,
+    );
+    let body = row_body::<S>(
+        format!("{key}/open"),
+        format!("{}: {}", entry.display_key, entry.title),
+        row_signal(&key, entry, 16.0, palette),
+        lines,
+        select(entry, bind),
+    );
+    let action = thread_action(&key, entry, cx, bind, palette);
+    row_frame(key, body, vec![action], palette)
+}
+
+/// What ends a row's title line (`IssueRow`'s `status`): up to three assignees' avatars and the
+/// comment count; `None` when it has neither.
+fn row_status(key: &str, entry: &IssueEntry, palette: &Palette) -> Option<El> {
+    if entry.assignees.is_empty() && entry.comment_count == 0 {
+        return None;
+    }
     let mut status = row().gap(6.0).center_y();
     if !entry.assignees.is_empty() {
         status =
@@ -554,34 +589,7 @@ fn issue_row<S: 'static>(
                 ),
         );
     }
-    let mut meta = vec![author(
-        format!("{key}/author"),
-        entry.author.as_ref().map(|author| author.login.as_str()),
-        palette,
-    )];
-    if show_scope {
-        meta.push(scope_text(entry, palette));
-    }
-    meta.extend(labels(&key, &entry.labels, palette));
-    let shows_status = !entry.assignees.is_empty() || entry.comment_count > 0;
-    let lines = row_lines(
-        &entry.display_key,
-        &entry.title,
-        Vec::new(),
-        shows_status.then_some(status),
-        meta,
-        age(format!("{key}/age"), entry.updated_at, cx.now_ms, palette),
-        palette,
-    );
-    let body = row_body::<S>(
-        format!("{key}/open"),
-        format!("{}: {}", entry.display_key, entry.title),
-        row_signal(&key, entry, 16.0, palette),
-        lines,
-        select(entry, bind),
-    );
-    let action = thread_action(&key, entry, cx, bind, palette);
-    row_frame(key, body, vec![action], palette)
+    Some(status)
 }
 
 fn scope_text(entry: &IssueEntry, palette: &Palette) -> El {
@@ -593,8 +601,8 @@ fn scope_text(entry: &IssueEntry, palette: &Palette) -> El {
         .shrink()
 }
 
-/// A row of the list beside an open issue: number and title over author, scope and age, the
-/// open one held in a tonal fill.
+/// A row of the list beside an open issue: the list's own lines (`IssueRow`, whose labels the
+/// narrow pane hides) without its thread action, the open one held in a tonal fill.
 fn compact_row<S: 'static>(
     entry: &IssueEntry,
     selected: bool,
@@ -604,46 +612,27 @@ fn compact_row<S: 'static>(
     palette: &Palette,
 ) -> El {
     let key = row_key(entry);
-    let title = row()
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(
-            text(entry.display_key.clone())
-                .font(type_::MONO_SMALL)
-                .color(palette.muted),
-        )
-        .child(
-            text(entry.title.clone())
-                .font(type_::BODY)
-                .color(palette.foreground)
-                .truncate()
-                .min_w(0.0)
-                .shrink(),
-        );
-    let meta = row()
-        .w_full()
-        .min_h(16.0)
-        .gap(6.0)
-        .center_y()
-        .child(author(
-            format!("{key}/author"),
-            entry.author.as_ref().map(|author| author.login.as_str()),
-            palette,
-        ))
-        .children(show_scope.then(|| scope_text(entry, palette)))
-        .child(el().grow(1.0).h(1.0))
-        .children(age(
-            format!("{key}/age"),
-            entry.updated_at,
-            cx.now_ms,
-            palette,
-        ));
-    let lines = col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(meta);
+    let mut meta = vec![author(
+        format!("{key}/author"),
+        entry.author.as_ref().map(|author| author.login.as_str()),
+        palette,
+    )];
+    if show_scope {
+        meta.push(scope_text(entry, palette));
+    }
+    let lines = row_lines(
+        &entry.display_key,
+        &entry.title,
+        Vec::new(),
+        row_status(&key, entry, palette),
+        meta,
+        age(format!("{key}/age"), entry.updated_at, cx.now_ms, palette),
+        palette,
+    );
     let body = row_body::<S>(
         format!("{key}/open"),
         format!("{}: {}", entry.display_key, entry.title),
-        row_signal(&key, entry, 14.0, palette),
+        row_signal(&key, entry, 16.0, palette),
         lines,
         select(entry, bind),
     );
@@ -1404,31 +1393,20 @@ fn strip<S: 'static>(
         );
     }
     let tracker = tracker_name(&entry.tracker);
-    let link = link_chip(
-        "issues/detail/link",
-        &format!("{} {}", entry.scope, entry.display_key),
-        palette,
-    )
-    .label(format!("Open {} on {tracker}", entry.display_key))
-    .help(format!("Open on {tracker}"))
-    .on_press_tx(open_link::<S>(url))
-    .min_w(0.0)
-    .shrink();
+    let link = number_link("issues/detail/link", &entry.display_key, state_ink)
+        .label(format!("Open {} on {tracker}", entry.display_key))
+        .help(format!("Open on {tracker}"))
+        .on_press_tx(open_link::<S>(url));
     row()
         .key("issues/detail/strip")
         .w_full()
         .h(44.0)
         .pl(20.0)
         .pr(12.0)
-        .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
-        .child(
-            text(entry.display_key.clone())
-                .key("issues/detail/key")
-                .font(type_::SMALL_MEDIUM)
-                .color(palette.foreground),
-        )
+        .gap(4.0)
+        .child(crumb_scope("issues/detail/scope", &entry.scope, palette))
         .child(link)
         .child(el().grow(1.0).min_w(8.0).h(1.0))
         .child(pill)

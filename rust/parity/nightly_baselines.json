@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "T3 Code Nightly web client (apps/web): w-60 settings nav, h-8 rows, gap-4 groups, h-12 settings header, lg:p-10 route modal capped at 80rem x 60rem, 16rem chat sidebar, 52pt chat topbar, 280pt inline Details card, hover-revealed AssistantMessageMeta, w-80 prompt collage of 6rem rows split by gap-px over a gap-1 bubble, h-8 shelf headers and h-9 slim rows, max-w-xl max-h-105 command palette. CSS points at a 1440x900 viewport.",
+  "source": "T3 Code Nightly web client (apps/web): w-60 settings nav, h-8 rows, gap-4 groups, h-12 settings header, lg:p-10 route modal capped at 80rem x 60rem, 16rem chat sidebar, 52pt chat topbar, 280pt inline Details card, hover-revealed AssistantMessageMeta, w-80 prompt collage of 6rem rows split by gap-px over a gap-1 bubble, h-8 shelf headers and h-9 slim rows, max-w-xl max-h-105 command palette. CSS points at a 1440x900 viewport, Nightly-format elapsed labels from a pinned clock.",
   "viewport": [1440, 900],
   "appearances": ["light", "dark"],
   "scenarios": {
@@ -45,7 +45,7 @@
         { "metric": "header_height", "expect": 52, "tol": 4 },
         { "metric": "forbidden_leaks", "empty": true }
       ],
-      "required_texts": ["Ran cargo", "Running cargo", "Details", "Stop"],
+      "required_texts": ["Ran cargo", "Running cargo", "Details", "Stop", "Working for 2m 0s"],
       "required_substrings": ["Waiting on 1 subagent and 1 monitor"],
       "forbidden_substrings": [],
       "max_audit_problems": 0,
@@ -61,10 +61,12 @@
     },
     "chat-composer-image-chips": {
       "description": "Inline image chips in the composer draft and in a sent bubble; no raw ref= or t3-context:// text anywhere.",
-      "required_rects": ["sidebar", "header", "timeline", "composer", "composer/editor", "turn/u1/bubble"],
+      "required_rects": ["sidebar", "header", "timeline", "composer", "composer/editor", "turn/u1/bubble", "turn/u1/image/att_1"],
       "absent_rects": [],
       "rect_checks": [
-        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 }
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "turn/u1/image/att_1", "field": "w", "expect": 256, "tol": 0.5 },
+        { "key": "turn/u1/image/att_1", "field": "h", "expect": 192, "tol": 0.5 }
       ],
       "metric_checks": [
         { "metric": "header_height", "expect": 52, "tol": 4 },
@@ -119,11 +121,13 @@
       }
     },
     "settings-providers": {
-      "description": "Settings > Providers with one ready Claude provider.",
-      "required_rects": ["settings", "settings/nav", "settings/nav/scroll", "settings/header", "settings/nav/providers"],
+      "description": "Settings > Providers with one ready Claude provider; the selected Codex row's Status wraps its detail onto its own line under the headline (flex-wrap gap-x-1.5) instead of a squeezed column beside it.",
+      "required_rects": ["settings", "settings/nav", "settings/nav/scroll", "settings/header", "settings/nav/providers", "settings/provider-detail/status", "settings/provider/codex/status-detail"],
       "absent_rects": ["settings/nav/tools"],
       "rect_checks": [
-        { "key": "settings/nav/scroll", "field": "w", "expect": 240, "tol": 4 }
+        { "key": "settings/nav/scroll", "field": "w", "expect": 240, "tol": 4 },
+        { "key": "settings/provider/codex/status-detail", "field": "x", "expect": 704, "tol": 1 },
+        { "key": "settings/provider/codex/status-detail", "field": "h", "expect": 16, "tol": 0.5 }
       ],
       "metric_checks": [
         { "metric": "modal_rect", "expect": [80, 40, 1280, 820], "tol": 6 },
@@ -178,9 +182,9 @@
       }
     },
     "issues-split": {
-      "description": "Issues list with one issue open beside it.",
-      "required_rects": ["sidebar", "header", "panel", "issues", "issues/list", "issues/close-detail", "issues/detail", "issues/detail/strip", "issues/detail/description"],
-      "absent_rects": [],
+      "description": "Issues list with one issue open beside it: the detail header reads its scope then its number as a link, and the rows carry their comment counts.",
+      "required_rects": ["sidebar", "header", "panel", "issues", "issues/list", "issues/close-detail", "issues/detail", "issues/detail/strip", "issues/detail/description", "issues/detail/scope", "issues/detail/link", "issues/row/github/pingdotgg/t3code/4133/comments", "issues/row/github/pingdotgg/t3code/4120/comments"],
+      "absent_rects": ["issues/detail/key"],
       "rect_checks": [
         { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 }
       ],
@@ -188,9 +192,9 @@
         { "metric": "header_height", "expect": 52, "tol": 4 },
         { "metric": "forbidden_leaks", "empty": true }
       ],
-      "required_texts": ["Issues", "Start thread"],
+      "required_texts": ["Issues", "Start thread", "pingdotgg/t3code", "#4133"],
       "required_substrings": ["Start a thread straight from an issue"],
-      "forbidden_substrings": [],
+      "forbidden_substrings": ["pingdotgg/t3code #4133"],
       "max_audit_problems": 0,
       "nightly": {
         "route": "/issues",
@@ -201,9 +205,9 @@
       }
     },
     "pull-requests-split": {
-      "description": "Pull requests list with one pull request open beside it.",
-      "required_rects": ["sidebar", "header", "panel", "prs", "prs/list", "prs/close-detail", "prs/detail", "prs/detail/strip", "prs/detail/description"],
-      "absent_rects": [],
+      "description": "Pull requests list with one pull request open beside it: the detail header reads its repository then its number as a link, and the rows carry their checks state and line counts.",
+      "required_rects": ["sidebar", "header", "panel", "prs", "prs/list", "prs/close-detail", "prs/detail", "prs/detail/strip", "prs/detail/description", "prs/detail/repository", "prs/detail/link", "prs/row/pingdotgg/t3code/49701/checks", "prs/row/pingdotgg/t3code/49701/lines", "prs/row/pingdotgg/t3code/49644/checks", "prs/row/pingdotgg/t3code/49644/lines"],
+      "absent_rects": ["prs/detail/number"],
       "rect_checks": [
         { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 }
       ],
@@ -211,9 +215,9 @@
         { "metric": "header_height", "expect": 52, "tol": 4 },
         { "metric": "forbidden_leaks", "empty": true }
       ],
-      "required_texts": ["Pull requests", "Start thread"],
+      "required_texts": ["Pull requests", "Start thread", "pingdotgg/t3code", "#49701", "+1204", "-87"],
       "required_substrings": ["a native pull requests view"],
-      "forbidden_substrings": [],
+      "forbidden_substrings": ["pingdotgg/t3code #49701"],
       "max_audit_problems": 0,
       "nightly": {
         "route": "/pull-requests",
@@ -250,7 +254,7 @@
         { "metric": "notice_past_worked_for", "max": 0 },
         { "metric": "forbidden_leaks", "empty": true }
       ],
-      "required_texts": ["Delegated task \"Wave 8A\" failed", "Worked for 1m 58s", "Wave 8B", "on Boat", "Lineage · 1 running", "on Boat · 2m", "Previous agents", "1 failed"],
+      "required_texts": ["Delegated task \"Wave 8A\" failed", "Worked for 1m 58s", "Wave 8B", "on Boat", "Lineage · 1 running", "on Boat · 2m", "2m 05s", "Previous agents", "1 failed"],
       "required_substrings": ["Match these four screens", "with Nightly."],
       "forbidden_substrings": ["ref=image_", "t3-context://", "[Image: "],
       "max_audit_problems": 0,
@@ -281,7 +285,7 @@
         { "metric": "header_height", "expect": 52, "tol": 4 },
         { "metric": "forbidden_leaks", "empty": true }
       ],
-      "required_texts": ["Search", "Compare the Rust shell with Nightly", "Working", "Waiting", "Require login for uploads", "Audit the session store", "49701", "49644", "Snoozed", "Wait for the upstream fix", "Settled", "Old upload flow"],
+      "required_texts": ["Search", "Compare the Rust shell with Nightly", "Working", "Waiting", "Require login for uploads", "Audit the session store", "49701", "49644", "Snoozed", "Wait for the upstream fix", "4d", "Settled", "Old upload flow"],
       "required_substrings": [],
       "forbidden_substrings": ["Ctrl K", "Ctrl+K", "⌘K"],
       "max_audit_problems": 0,
@@ -294,8 +298,8 @@
       }
     },
     "command-palette": {
-      "description": "Cmd+K over a thread, then Up: the highlight wraps to the last row and scrolls the Recent Threads into view, each with its project's favicon; the actions above them list Change theme and Change appearance.",
-      "required_rects": ["palette", "palette/results", "palette/footer", "palette/thread/t1", "palette/thread/t1/age", "palette/thread/t2", "palette/thread/t3"],
+      "description": "Cmd+K over a thread, then Up: the highlight wraps to the last row and scrolls the Recent Threads into view, each recent thread showing its project's favicon; the actions above them list Change theme and Change appearance, and stepping into either opens its submenu.",
+      "required_rects": ["palette", "palette/results", "palette/footer", "palette/thread/t1", "palette/thread/t1/age", "palette/thread/t2", "palette/thread/t3", "palette/thread/t1/favicon", "palette/thread/t2/favicon", "palette/thread/t3/favicon"],
       "absent_rects": [],
       "rect_checks": [
         { "key": "palette", "field": "x", "expect": 432, "tol": 1 },
@@ -304,6 +308,8 @@
       ],
       "metric_checks": [
         { "metric": "palette_rows", "includes": ["action/change-theme", "action/change-appearance", "thread/t1", "thread/t2", "thread/t3"] },
+        { "metric": "palette_favicons", "expect": 3, "tol": 0 },
+        { "metric": "palette_submenus", "includes": ["action/change-theme>theme/t3-code", "action/change-theme>theme/t3-chat", "action/change-appearance>appearance/system", "action/change-appearance>appearance/light", "action/change-appearance>appearance/dark"] },
         { "metric": "forbidden_leaks", "empty": true }
       ],
       "required_texts": ["Recent Threads", "Compare the Rust shell with Nightly", "Tighten the settings rail", "Review the issues split view", "Navigate", "Close"],

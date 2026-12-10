@@ -3,10 +3,9 @@
 //! that `rust/scripts/ui-parity/compare_parity.py` checks against the Nightly baselines.
 //!
 //! No server runs: the store is filled from the contract's golden samples, every utility read
-//! a view asks for is answered in-process, and the project icon and message images decode before
-//! the first frame, so two runs lay out the same scene. Labels counted from the wall clock (a
-//! live turn's "Working for") still move between runs; what a scenario shows live is timed
-//! against the host clock, which the window's polls move to.
+//! a view asks for is answered in-process, the project icon and message images are painted here
+//! and decode before the first frame, and the clock is pinned to [`NOW`]. Two runs lay out the
+//! same scene down to its relative labels, which read the same instant every time.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -48,16 +47,42 @@ const NOW: i64 = 1_796_724_000_000;
 const SIZE: (u32, u32) = (1440, 900);
 /// The chat scenarios' thread.
 const THREAD: &str = "t1";
-/// The image the composer's draft and the sent message carry, and the project's icon.
-const PNG: &[u8] = include_bytes!("../../../../../apps/web/public/favicon-32x32.png");
 /// The project every scenario's threads belong to.
 const WORKSPACE_ROOT: &str = "/w/t3code";
-/// The screenshots the collage prompt carries, by attachment id, under the repository root.
-const SCREENSHOTS: [(&str, &str); 4] = [
-    ("att_1", "docs/internals/images/mobile-layers.png"),
-    ("att_2", "docs/internals/images/mobile-workspace-split.png"),
-    ("att_3", "assets/nightly/nightly-universal-1024.png"),
-    ("att_4", "assets/dev/blueprint-universal-1024.png"),
+/// The screens the collage prompt carries, in the order the collage tiles them.
+const SCREENS: [Screen; 4] = [
+    Screen {
+        id: "att_1",
+        background: (244, 242, 255),
+        sidebar: (232, 227, 252),
+        chrome: (124, 58, 237),
+        ink: (167, 139, 250),
+        accent: (109, 40, 217),
+    },
+    Screen {
+        id: "att_2",
+        background: (13, 32, 34),
+        sidebar: (8, 23, 25),
+        chrome: (20, 184, 166),
+        ink: (45, 212, 191),
+        accent: (13, 148, 136),
+    },
+    Screen {
+        id: "att_3",
+        background: (255, 250, 235),
+        sidebar: (252, 239, 203),
+        chrome: (245, 158, 11),
+        ink: (251, 191, 36),
+        accent: (217, 119, 6),
+    },
+    Screen {
+        id: "att_4",
+        background: (40, 12, 22),
+        sidebar: (30, 8, 16),
+        chrome: (244, 63, 94),
+        ink: (251, 113, 133),
+        accent: (190, 18, 60),
+    },
 ];
 /// The scene that hovers the rich reply, which reveals its Copy, Fork and Reply footer
 /// (`group-hover:opacity-100` on the web).
@@ -112,6 +137,8 @@ struct Fixtures {
     projection: Value,
     config: Value,
     answers: Arc<Answers>,
+    /// The project badge's PNG, which the composer's draft also pastes.
+    badge: Arc<[u8]>,
     favicons: Arc<FaviconCache>,
     attachment_images: Arc<FaviconCache>,
 }
@@ -123,6 +150,23 @@ struct Answers {
     pull_requests: PullRequestList,
     pull_request_detail: PullRequestDetail,
     peer_links: PeerLinkList,
+}
+
+/// One collage screen's paint: the four hues, alternating light and dark backgrounds, so the 2x2
+/// collage reads as four different apps.
+struct Screen {
+    /// Its attachment id.
+    id: &'static str,
+    /// The window body behind the chrome and the sidebar.
+    background: (u8, u8, u8),
+    /// The sidebar column.
+    sidebar: (u8, u8, u8),
+    /// The 14pt title bar.
+    chrome: (u8, u8, u8),
+    /// The content bars and the traffic lights.
+    ink: (u8, u8, u8),
+    /// The one accent block.
+    accent: (u8, u8, u8),
 }
 
 fn seed_error(what: &str) -> impl Fn(serde_json::Error) -> UiError + '_ {
@@ -168,17 +212,111 @@ fn warmed(
     Ok(Arc::new(cache))
 }
 
-/// The project icon and the images messages carry (the repository's screenshots).
-fn image_caches() -> Result<(Arc<FaviconCache>, Arc<FaviconCache>), UiError> {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let mut screenshots = HashMap::new();
-    for (id, path) in SCREENSHOTS {
-        let bytes = std::fs::read(repo.join(path))
-            .map_err(|error| UiError::Seed(format!("read {path}: {error}")))?;
-        screenshots.insert(id, bytes);
+/// `width`x`height` straight-alpha RGBA8 pixels, rows top first, encoded as a PNG. Every fixture
+/// image is painted here rather than read from the repository, so nothing outside this crate feeds
+/// the export.
+fn fixture_png(
+    width: u32,
+    height: u32,
+    paint: impl Fn(u32, u32) -> [u8; 4],
+) -> Result<Vec<u8>, UiError> {
+    let side = usize::try_from(width).unwrap_or_default();
+    let rows = usize::try_from(height).unwrap_or_default();
+    let mut rgba = Vec::with_capacity(side * rows * 4);
+    for y in 0..height {
+        for x in 0..width {
+            rgba.extend(paint(x, y));
+        }
     }
-    let icon: Arc<Source> = Arc::new(|root: &str| (root == WORKSPACE_ROOT).then(|| PNG.to_vec()));
-    let images: Arc<Source> = Arc::new(move |id: &str| screenshots.get(id).cloned());
+    rune::FramePixels {
+        width,
+        height,
+        scale: 1.0,
+        rgba: Arc::from(rgba.as_slice()),
+    }
+    .to_png()
+    .ok_or_else(|| UiError::Seed(format!("the {width}x{height} fixture did not encode")))
+}
+
+/// The project's icon: a rounded square in a T3 blue with a lighter "T" in it, the favicon and
+/// the composer's pasted image alike.
+fn badge_png() -> Result<Vec<u8>, UiError> {
+    const BLUE: [u8; 4] = [43, 108, 246, 255];
+    const MARK: [u8; 4] = [255, 255, 255, 255];
+    fixture_png(32, 32, |x, y| {
+        // A corner is transparent outside its 7px quarter's circle, which is the rounded radius.
+        let outside = |cx: u32, cy: u32| {
+            let dx = i64::from(x).abs_diff(i64::from(cx));
+            let dy = i64::from(y).abs_diff(i64::from(cy));
+            dx * dx + dy * dy > 49
+        };
+        let corner = !(7..=24).contains(&x) && !(7..=24).contains(&y);
+        if corner && outside(if x < 7 { 7 } else { 24 }, if y < 7 { 7 } else { 24 }) {
+            return [0, 0, 0, 0];
+        }
+        let stem = (14..18).contains(&x) && (12..24).contains(&y);
+        let arm = (9..12).contains(&y) && (8..24).contains(&x);
+        if stem || arm { MARK } else { BLUE }
+    })
+}
+
+/// One collage screen: a mock window with a title bar, a sidebar column, content bars and one
+/// accent block, in the screen's own hue.
+fn screen_png(screen: &Screen) -> Result<Vec<u8>, UiError> {
+    let Screen {
+        background,
+        sidebar,
+        chrome,
+        ink,
+        accent,
+        ..
+    } = *screen;
+    // 16:10, close to the collage's 159.5x96 tiles, so their cover crop keeps the title bar.
+    fixture_png(192, 120, move |x, y| {
+        let light = if y < 14 {
+            // Three traffic lights in the title bar.
+            if (5..9).contains(&y)
+                && ((6..10).contains(&x) || (12..16).contains(&x) || (18..22).contains(&x))
+            {
+                ink
+            } else {
+                chrome
+            }
+        } else if x < 44 {
+            sidebar
+        } else if (56..176).contains(&x) && (24..82).contains(&y) && (y - 24) % 16 < 6 {
+            ink
+        } else if (56..112).contains(&x) && (90..108).contains(&y) {
+            accent
+        } else {
+            background
+        };
+        [light.0, light.1, light.2, 255]
+    })
+}
+
+/// The images a fixture decodes, by the key a view asks its source for: the project badge under the
+/// workspace root, the collage screens under their attachment ids.
+type Screens = HashMap<&'static str, Vec<u8>>;
+
+fn fixture_images() -> Result<(Arc<[u8]>, Screens), UiError> {
+    let badge = badge_png()?;
+    let mut screens = HashMap::new();
+    for screen in &SCREENS {
+        screens.insert(screen.id, screen_png(screen)?);
+    }
+    Ok((Arc::from(badge), screens))
+}
+
+/// The project icon and the images messages carry (the collage's screens).
+fn image_caches(
+    badge: Arc<[u8]>,
+    screens: HashMap<&'static str, Vec<u8>>,
+) -> Result<(Arc<FaviconCache>, Arc<FaviconCache>), UiError> {
+    let icon: Arc<Source> =
+        Arc::new(move |root: &str| (root == WORKSPACE_ROOT).then(|| Arc::clone(&badge).to_vec()));
+    let images: Arc<Source> = Arc::new(move |id: &str| screens.get(id).cloned());
+    let ids: Vec<&'static str> = SCREENS.iter().map(|screen| screen.id).collect();
     let favicons = warmed(
         icon,
         (crate::favicons::TILE, crate::favicons::MAX_FAVICON_BYTES),
@@ -190,14 +328,14 @@ fn image_caches() -> Result<(Arc<FaviconCache>, Arc<FaviconCache>), UiError> {
             crate::favicons::ATTACHMENT_SIDE,
             t3_client_runtime::commands::MAX_IMAGE_BYTES,
         ),
-        &SCREENSHOTS.map(|(id, _)| id),
+        &ids,
     )?;
     Ok((favicons, attachment_images))
 }
 
-/// The instant `ago_ms` before the host clock (after it when negative), as the wire writes it.
-fn host_iso(ago_ms: i64) -> Value {
-    t3_contracts::DateTimeUtc::from_epoch_millis(crate::app::now_ms() - ago_ms)
+/// The instant `ago_ms` before [`NOW`] (after it when negative), as the wire writes it.
+fn iso_before(ago_ms: i64) -> Value {
+    t3_contracts::DateTimeUtc::from_epoch_millis(NOW - ago_ms)
         .map_or(Value::Null, |at| json!(at.to_iso_string()))
 }
 
@@ -217,7 +355,8 @@ impl Fixtures {
         const AUTH: &str = "contracts/auth_server.json";
         let orchestration = golden(ORCHESTRATION)?;
         let auth = golden(AUTH)?;
-        let (favicons, attachment_images) = image_caches()?;
+        let (badge, screens) = fixture_images()?;
+        let (favicons, attachment_images) = image_caches(Arc::clone(&badge), screens)?;
         Ok(Self {
             thread: sample(
                 &orchestration,
@@ -239,6 +378,7 @@ impl Fixtures {
             )?,
             config: sample(&auth, AUTH, "ServerConfig", "minimal")?,
             answers: Arc::new(Answers::new()?),
+            badge,
             favicons,
             attachment_images,
         })
@@ -387,7 +527,7 @@ impl Fixtures {
                 "Require login for uploads",
                 &json!({
                     "status": "running", "latestRunId": "run-w1", "activeRunId": "run-w1",
-                    "activityRunStartedAt": host_iso(4 * 60_000 + 30_000),
+                    "activityRunStartedAt": iso_before(4 * 60_000 + 30_000),
                     "runningSubagentCount": 2,
                     "pullRequests": [pull_request(49701, "feat/rust-prs", "open")],
                 }),
@@ -397,7 +537,7 @@ impl Fixtures {
                 "Audit the session store",
                 &json!({
                     "status": "completed", "latestRunId": "run-w2",
-                    "latestRunCompletedAt": host_iso(25 * 60_000 + 30_000),
+                    "latestRunCompletedAt": iso_before(25 * 60_000 + 30_000),
                     "pendingBackgroundTasks": [{ "taskId": "task-w2", "kind": "subagent",
                                                  "description": "Trace the session store" }],
                     "pullRequests": [pull_request(49644, "fix/session-store", "merged")],
@@ -406,7 +546,7 @@ impl Fixtures {
             self.thread(
                 "z1",
                 "Wait for the upstream fix",
-                &json!({ "snoozedUntil": host_iso(-(3 * 86_400_000 + 2 * 3_600_000)),
+                &json!({ "snoozedUntil": iso_before(-(3 * 86_400_000 + 2 * 3_600_000)),
                          "snoozedAt": "2026-12-08T08:00:00.000Z" }),
             ),
             self.thread(
@@ -525,7 +665,7 @@ fn subagents(scenario: UiParityScenarioId) -> Value {
             delegated_task(
                 "8b",
                 "running",
-                &json!({ "runId": "run-t1b", "startedAt": host_iso(RUNNING_FOR_MS),
+                &json!({ "runId": "run-t1b", "startedAt": iso_before(RUNNING_FOR_MS),
                          "completedAt": null }),
             ),
         ]),
@@ -665,11 +805,11 @@ fn turn_items(scenario: UiParityScenarioId, template: &Value) -> Vec<Value> {
 /// The collage scenario's turns: a prompt carrying four screenshots that the agent hands to Boat
 /// as Wave 8A; the run its failure woke, which reads the log and starts Wave 8B there.
 fn collage_turn_items(template: &Value) -> Vec<Value> {
-    let attachments: Vec<Value> = SCREENSHOTS
+    let attachments: Vec<Value> = SCREENS
         .iter()
         .zip(1..)
-        .map(|((id, _), index)| {
-            json!({ "type": "image", "id": id, "name": format!("screen-{index}.png"),
+        .map(|(screen, index)| {
+            json!({ "type": "image", "id": screen.id, "name": format!("screen-{index}.png"),
                     "mimeType": "image/png", "sizeBytes": 238_680 })
         })
         .collect();
@@ -736,7 +876,7 @@ fn collage_turn_items(template: &Value) -> Vec<Value> {
             &woken(delegated_item(
                 "8b",
                 "running",
-                &host_iso(RUNNING_FOR_MS),
+                &iso_before(RUNNING_FOR_MS),
                 &Value::Null,
             )),
         ),
@@ -1049,10 +1189,13 @@ fn window(
 ) -> Result<impl FnOnce() -> App + 'static, UiError> {
     let answers = Arc::clone(&fixtures.answers);
     let favicons = Arc::clone(&fixtures.favicons);
-    let attachment_images = Arc::clone(&fixtures.attachment_images);
+    // Only the collage scenario decodes its screens: the other chat scenarios measure the bubble
+    // image's own frame, which an undecoded image still lays out.
+    let attachment_images = (scenario == UiParityScenarioId::ChatAttachmentsCollage)
+        .then(|| Arc::clone(&fixtures.attachment_images));
     let clipboard = (scenario == UiParityScenarioId::ChatComposerImageChips)
         .then(|| {
-            ClipboardImage::from_png(PNG)
+            ClipboardImage::from_png(Arc::clone(&fixtures.badge))
                 .map(|image| ClipboardContent::new("").with_image(image))
                 .ok_or_else(|| UiError::Seed("the composer's image is no PNG".into()))
         })
@@ -1063,7 +1206,7 @@ fn window(
             commands,
             waker: Arc::default(),
             favicons: Some(favicons),
-            attachment_images: Some(attachment_images),
+            attachment_images,
         };
         let mut app = App::new(store, Some(link), NOW);
         app.refresh();
@@ -1348,6 +1491,19 @@ fn metrics(
         } else {
             Vec::new()
         },
+        palette_favicons: (runtime.state.overlay == Overlay::Palette).then(|| {
+            let drawn = elements
+                .iter()
+                .filter(|element| {
+                    shown(element)
+                        && element.key.as_deref().is_some_and(|key| {
+                            key.starts_with("palette/") && key.ends_with("/favicon")
+                        })
+                })
+                .count();
+            u32::try_from(drawn).unwrap_or_default()
+        }),
+        palette_submenus: Vec::new(),
     }
 }
 
@@ -1365,6 +1521,44 @@ fn nav_group_gap(runtime: &Runtime<App>, elements: &[ElementInfo]) -> Option<f32
             && element.rect[0] < above[0] + above[2]
     })?;
     Some(((heading.rect[1] - bottom) * 100.0).round() / 100.0)
+}
+
+/// Steps into every palette row that opens a submenu and names each option it draws, as
+/// `<row>><option>`; empty while the palette is closed or a submenu never opened.
+fn palette_submenus(runtime: &mut Runtime<App>, scenario: UiParityScenarioId) -> Vec<String> {
+    if scenario != UiParityScenarioId::CommandPalette || runtime.state.overlay != Overlay::Palette {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for item in runtime.state.palette_items.clone() {
+        if !item.opens_submenu() {
+            continue;
+        }
+        let row = item.key.clone();
+        runtime.update(move |app, tx| app.run_palette_action(&item.action, tx));
+        for _ in 0..20 {
+            runtime.frame(1.0 / 60.0);
+        }
+        // Only a submenu whose Back arrow is up really opened.
+        if runtime.presented("palette/back").is_none() {
+            continue;
+        }
+        for option in &runtime.state.palette_items {
+            if runtime
+                .presented(&format!("palette/{}", option.key))
+                .is_some()
+            {
+                found.push(format!("{row}>{}", option.key));
+            }
+        }
+        runtime.update(|app, _| {
+            app.palette_back();
+        });
+        for _ in 0..20 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+    found
 }
 
 /// Lays `scenario` out headless in `appearance` and measures it.
@@ -1430,14 +1624,18 @@ fn snapshot(
         runs.iter()
             .map(|(text, code)| TextRun { text, code: *code }),
     );
+    let mut metrics = metrics(&runtime, scenario, &elements, leaks);
+    let audit_problems = audit(&runtime, scenario);
+    // Last: stepping through the submenus moves the scene every other measure reads.
+    metrics.palette_submenus = palette_submenus(&mut runtime, scenario);
     Ok(UiParitySnapshot {
         scenario,
         appearance,
         viewport: [SIZE.0, SIZE.1],
         rects,
         visible_texts,
-        audit_problems: audit(&runtime, scenario),
-        metrics: metrics(&runtime, scenario, &elements, leaks),
+        audit_problems,
+        metrics,
     })
 }
 
@@ -1492,6 +1690,7 @@ fn render(
 /// Renders every scenario in both appearances into `out_dir`; the files written, in order.
 pub fn export_ui_parity(out_dir: &Path) -> Result<Vec<PathBuf>, UiError> {
     std::fs::create_dir_all(out_dir).map_err(|error| UiError::Render(error.to_string()))?;
+    crate::app::pin_clock(NOW);
     let fixtures = Fixtures::load()?;
     let mut written = Vec::new();
     for scenario in UiParityScenarioId::ALL {
@@ -1510,4 +1709,51 @@ pub fn export_ui_parity(out_dir: &Path) -> Result<Vec<PathBuf>, UiError> {
         }
     }
     Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One generated fixture, checked: a PNG, decodable as a clipboard image, byte-identical on a
+    /// second call, small, and of the size its name gives.
+    fn check(
+        make: impl Fn() -> Result<Vec<u8>, UiError>,
+        size: (u32, u32),
+        label: &str,
+    ) -> Vec<u8> {
+        let bytes = make().expect("the fixture encodes");
+        assert!(
+            bytes.starts_with(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n']),
+            "{label} is no PNG"
+        );
+        assert!(
+            rune::ClipboardImage::from_png(bytes.clone()).is_some(),
+            "{label} does not decode"
+        );
+        assert!(bytes.len() < 64 * 1024, "{label} is {} bytes", bytes.len());
+        let header =
+            |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+        assert_eq!((header(16), header(20)), size, "{label} has the wrong size");
+        assert_eq!(
+            bytes,
+            make().expect("the fixture encodes again"),
+            "{label} moved"
+        );
+        bytes
+    }
+
+    #[test]
+    fn fixtures_are_stable_distinct_pngs() {
+        check(badge_png, (32, 32), "the project badge");
+        let screens: Vec<Vec<u8>> = SCREENS
+            .iter()
+            .map(|screen| check(|| screen_png(screen), (192, 120), screen.id))
+            .collect();
+        for (index, screen) in screens.iter().enumerate() {
+            for other in &screens[index + 1..] {
+                assert_ne!(screen, other, "two screens drew the same bytes");
+            }
+        }
+    }
 }

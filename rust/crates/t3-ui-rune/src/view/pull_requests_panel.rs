@@ -24,7 +24,9 @@ use crate::app::{App, Panel, UiCommand};
 use crate::icons;
 use crate::motion;
 use crate::theme::{Palette, metrics, mix_srgb, srgb, srgba, type_};
-use crate::view::parts::{self, Bind, Tone, banner, empty_state, fade, line_counts, link_chip};
+use crate::view::parts::{
+    self, Bind, Tone, banner, crumb_scope, empty_state, fade, line_counts, number_link,
+};
 use crate::view::{ButtonLook, button, button_chrome, control_feel, glyph, icon_button};
 
 /// `text-2xs`: the rows' second line.
@@ -1206,15 +1208,9 @@ fn select<S: 'static>(
     move |state: &mut S, _: &mut Tx| open(state)
 }
 
-fn pull_request_row<S: 'static>(
-    entry: &PullRequestEntry,
-    show_repository: bool,
-    cx: Context<'_>,
-    bind: Bind<S, PullRequestsPanel, PullRequestAction>,
-    palette: &Palette,
-) -> El {
-    let key = row_key(entry);
-    let state = state_glyph(entry, palette);
+/// The glyphs after a row's title (`PullRequestRow`'s `signals`): its checks, its review decision
+/// and an open pull request's merge conflict.
+fn row_signals(key: &str, entry: &PullRequestEntry, palette: &Palette) -> Vec<El> {
     let mut signals = Vec::new();
     if let Some(checks) = entry
         .checks_state
@@ -1239,13 +1235,30 @@ fn pull_request_row<S: 'static>(
             14.0,
         ));
     }
-    let status = (entry.additions + entry.deletions > 0).then(|| {
+    signals
+}
+
+/// The line counts that end a row's title line (`PullRequestChangeBreakdownStat`).
+fn row_status(key: &str, entry: &PullRequestEntry, palette: &Palette) -> Option<El> {
+    (entry.additions + entry.deletions > 0).then(|| {
         line_counts(
             u32::try_from(entry.additions).unwrap_or(u32::MAX),
             u32::try_from(entry.deletions).unwrap_or(u32::MAX),
             palette,
         )
-    });
+        .key(format!("{key}/lines"))
+    })
+}
+
+fn pull_request_row<S: 'static>(
+    entry: &PullRequestEntry,
+    show_repository: bool,
+    cx: Context<'_>,
+    bind: Bind<S, PullRequestsPanel, PullRequestAction>,
+    palette: &Palette,
+) -> El {
+    let key = row_key(entry);
+    let state = state_glyph(entry, palette);
     let mut meta = vec![author(
         format!("{key}/author"),
         entry.author.as_ref().map(|author| author.login.as_str()),
@@ -1258,8 +1271,8 @@ fn pull_request_row<S: 'static>(
     let lines = row_lines(
         &format!("#{}", entry.number),
         &entry.title,
-        signals,
-        status,
+        row_signals(&key, entry, palette),
+        row_status(&key, entry, palette),
         meta,
         age(format!("{key}/age"), entry.updated_at, cx.now_ms, palette),
         palette,
@@ -1303,8 +1316,8 @@ fn repository_text(entry: &PullRequestEntry, palette: &Palette) -> El {
         .shrink()
 }
 
-/// A row of the list beside an open pull request: number and title over author, repository and
-/// age, the open one held in a tonal fill.
+/// A row of the list beside an open pull request: the list's own lines (`PullRequestRow`, whose
+/// labels the narrow pane hides) without its hover actions, the open one held in a tonal fill.
 fn compact_row<S: 'static>(
     entry: &PullRequestEntry,
     selected: bool,
@@ -1315,46 +1328,27 @@ fn compact_row<S: 'static>(
 ) -> El {
     let key = row_key(entry);
     let state = state_glyph(entry, palette);
-    let title = row()
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(
-            text(format!("#{}", entry.number))
-                .font(type_::MONO_SMALL)
-                .color(palette.muted),
-        )
-        .child(
-            text(entry.title.clone())
-                .font(type_::BODY)
-                .color(palette.foreground)
-                .truncate()
-                .min_w(0.0)
-                .shrink(),
-        );
-    let meta = row()
-        .w_full()
-        .min_h(16.0)
-        .gap(6.0)
-        .center_y()
-        .child(author(
-            format!("{key}/author"),
-            entry.author.as_ref().map(|author| author.login.as_str()),
-            palette,
-        ))
-        .children(show_repository.then(|| repository_text(entry, palette)))
-        .child(el().grow(1.0).h(1.0))
-        .children(age(
-            format!("{key}/age"),
-            entry.updated_at,
-            cx.now_ms,
-            palette,
-        ));
-    let lines = col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(meta);
+    let mut meta = vec![author(
+        format!("{key}/author"),
+        entry.author.as_ref().map(|author| author.login.as_str()),
+        palette,
+    )];
+    if show_repository {
+        meta.push(repository_text(entry, palette));
+    }
+    let lines = row_lines(
+        &format!("#{}", entry.number),
+        &entry.title,
+        row_signals(&key, entry, palette),
+        row_status(&key, entry, palette),
+        meta,
+        age(format!("{key}/age"), entry.updated_at, cx.now_ms, palette),
+        palette,
+    );
     let body = row_body::<S>(
         format!("{key}/open"),
         format!("{} #{}: {}", state.2, entry.number, entry.title),
-        signal(format!("{key}/state"), state, 14.0),
+        signal(format!("{key}/state"), state, 16.0),
         lines,
         select(entry, bind),
     );
@@ -1937,31 +1931,24 @@ fn strip<S: 'static>(
         (detail.state, detail.is_draft)
     });
     let (glyph_icon, state_ink, words) = state_presentation(state, draft, palette);
-    let link = link_chip(
-        "prs/detail/link",
-        &format!("{} #{}", entry.repository, entry.number),
-        palette,
-    )
-    .label(format!("Open pull request #{} on host", entry.number))
-    .help("Open on host".to_owned())
-    .on_press_tx(open_link::<S>(url))
-    .min_w(0.0)
-    .shrink();
+    let link = number_link("prs/detail/link", &format!("#{}", entry.number), state_ink)
+        .label(format!("Open pull request #{} on host", entry.number))
+        .help("Open on host".to_owned())
+        .on_press_tx(open_link::<S>(url));
     row()
         .key("prs/detail/strip")
         .w_full()
         .h(44.0)
         .pl(20.0)
         .pr(12.0)
-        .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
-        .child(
-            text(format!("#{}", entry.number))
-                .key("prs/detail/number")
-                .font(type_::SMALL_MEDIUM)
-                .color(palette.foreground),
-        )
+        .gap(4.0)
+        .child(crumb_scope(
+            "prs/detail/repository",
+            &entry.repository,
+            palette,
+        ))
         .child(link)
         .child(el().grow(1.0).min_w(8.0).h(1.0))
         .child(status_pill(

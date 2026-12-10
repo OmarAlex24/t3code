@@ -11,6 +11,9 @@ use t3_client_runtime::ClientError;
 use t3_client_runtime::commands::{
     BoundImageAttachment, ChatImageAttachmentRef, DispatchMode, message_dispatch,
 };
+use t3_client_runtime::context_references::{
+    ContextReferenceOccurrence, collect_message_context_references,
+};
 use t3_client_runtime::peer_links::{PeerLinkHealth, decode_peer_links};
 use t3_client_runtime::utility_rpc::{
     ChecksState, Mergeability, PullRequestState, decode_issue_detail, decode_issues,
@@ -126,7 +129,8 @@ fn bounded_snapshot() -> Value {
                 "runtimeMode": "approval-required", "interactionMode": "default",
                 "branch": "t3/wire-parity", "worktreePath": null,
                 "activeProviderThreadId": null,
-                "lineage": { "parentThreadId": null, "rootThreadId": THREAD },
+                "lineage": { "parentThreadId": null, "rootThreadId": THREAD,
+                             "relationshipToParent": null },
                 "forkedFrom": null, "createdAt": "2026-12-08T09:00:00.000Z",
                 "updatedAt": "2026-12-08T09:58:00.000Z", "archivedAt": null,
                 "settledOverride": null, "settledAt": null, "lastVisitedAt": null,
@@ -225,6 +229,11 @@ fn a_bounded_snapshot_keeps_null_optionals_the_remote_task_and_its_failure() {
 
     let encoded = serde_json::to_value(&snapshot).expect("re-encodes");
     assert_eq!(encoded["latestLocalTurnOrdinal"], Value::Null);
+    assert_eq!(
+        encoded["projection"]["thread"]["lineage"].get("relationshipToParent"),
+        Some(&Value::Null),
+        "a lineage key the schema reads back stays in the re-encoding"
+    );
     let task = &encoded["projection"]["turnItems"][1];
     for key in ["progress", "remoteChild", "promptOmitted", "resultOmitted"] {
         let expected = (key == "remoteChild").then(|| remote_subagent_item()[key].clone());
@@ -383,24 +392,147 @@ fn message_dispatch_with_an_image_context_steers_or_queues_as_nightly_sends_it()
 }
 
 #[test]
-fn peer_links_read_reachable_failing_expired_and_expiring_soon() {
-    let link = |id: &str, expires: &str, status: &str, error: Value| {
-        json!({
-            "environmentId": id, "label": id.trim_start_matches("env-"),
-            "urls": [format!("https://{id}.tail1234.ts.net")], "access": "full-access",
-            "linkedAt": "2026-11-20T10:00:00.000Z", "expiresAt": expires,
-            "lastReachedAt": "2026-12-08T09:00:00.000Z", "lastError": error, "status": status,
-        })
+fn a_sent_prompt_reads_its_inline_image_reference_back_and_binds_it_to_its_attachment() {
+    let snapshot: OrchestrationV2ThreadDetailSnapshot =
+        serde_json::from_value(bounded_snapshot()).expect("the bounded window decodes");
+    let OrchestrationV2TurnItem::UserMessage(user) = &snapshot.projection.turn_items[0] else {
+        panic!("the prompt stays a user message");
     };
+    let text = &user.text;
+    let link = "![image.png](t3-context://v1/image/image_a1)";
+    let start = text.find(link).expect("the prompt carries the image link");
+    let found = collect_message_context_references(text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0],
+        ContextReferenceOccurrence {
+            kind: "image".to_owned(),
+            context_id: "image_a1".to_owned(),
+            label: "image.png".to_owned(),
+            image: true,
+            start,
+            end: start + link.len(),
+        }
+    );
+    assert_eq!(&text[found[0].start..found[0].end], link);
+    let record = user
+        .context
+        .as_ref()
+        .and_then(|context| context.get("records"))
+        .and_then(Value::as_array)
+        .and_then(|records| records.first())
+        .expect("the prompt carries one context record");
+    let attachment = user
+        .attachments
+        .first()
+        .expect("one attachment rides along");
+    assert_eq!(record["contextId"], json!(found[0].context_id));
+    assert_eq!(
+        record["attachmentId"], attachment["id"],
+        "the reference names its attachment"
+    );
+    assert_eq!(attachment["id"], json!("att_1"));
+
+    let marked = "See [Image: image.png; ref=image_a1] now";
+    let found = collect_message_context_references(marked);
+    assert_eq!(
+        found.len(),
+        1,
+        "the provider's marker reads back as the reference"
+    );
+    let marker_start = marked
+        .find("[Image: image.png; ref=image_a1]")
+        .expect("the marker sits in the text");
+    assert_eq!(
+        found[0],
+        ContextReferenceOccurrence {
+            kind: "image".to_owned(),
+            context_id: "image_a1".to_owned(),
+            label: "image.png".to_owned(),
+            image: true,
+            start: marker_start,
+            end: marker_start + "[Image: image.png; ref=image_a1]".len(),
+        }
+    );
+
+    let both = "![image.png](t3-context://v1/image/image_a1) then [Image: image.png; ref=image_a2]";
+    let found = collect_message_context_references(both);
+    assert_eq!(
+        found.len(),
+        2,
+        "a link and a separate marker count once each"
+    );
+    assert_eq!(
+        (found[0].context_id.as_str(), found[1].context_id.as_str()),
+        ("image_a1", "image_a2")
+    );
+    assert!(
+        found[0].end <= found[1].start,
+        "in text order, not counted twice"
+    );
+
+    for (name, text) in rejected_reference_texts() {
+        assert!(
+            collect_message_context_references(text).is_empty(),
+            "{name} is not a reference"
+        );
+    }
+}
+
+/// Prompts Nightly's `collectComposerContextReferences` rejects: a fenced link, a v2 href, and
+/// ids or kinds the grammar refuses.
+fn rejected_reference_texts() -> [(&'static str, &'static str); 6] {
+    [
+        (
+            "a link inside a closed fence",
+            "before\n```\n![image.png](t3-context://v1/image/image_a1)\n```\nafter",
+        ),
+        (
+            "a v2 link",
+            "See ![image.png](t3-context://v2/image/image_a1) now",
+        ),
+        (
+            "an empty id",
+            "See ![image.png](t3-context://v1/image/) now",
+        ),
+        (
+            "an id with a space",
+            "See ![image.png](t3-context://v1/image/my id) now",
+        ),
+        (
+            "an id with a slash",
+            "See ![image.png](t3-context://v1/image/a/b) now",
+        ),
+        (
+            "an uppercase kind",
+            "See ![image.png](t3-context://v1/Image/image_a1) now",
+        ),
+    ]
+}
+
+fn peer_link(id: &str, expires: &str, status: &str, error: &Value) -> Value {
+    json!({
+        "environmentId": id, "label": id.trim_start_matches("env-"),
+        "urls": [format!("https://{id}.tail1234.ts.net")], "access": "full-access",
+        "linkedAt": "2026-11-20T10:00:00.000Z", "expiresAt": expires,
+        "lastReachedAt": "2026-12-08T09:00:00.000Z", "lastError": error, "status": status,
+    })
+}
+
+#[test]
+fn peer_links_read_reachable_failing_expired_unreachable_and_expiring_soon() {
     let list = decode_peer_links(&json!({ "links": [
-        link("env-boat", "2027-02-18T10:00:00.000Z", "reachable", Value::Null),
-        link("env-instabox", "2027-02-26T09:00:00.000Z", "reachable",
-             json!("Session revoked on InstaBox")),
-        link("env-old", "2026-12-01T10:00:00.000Z", "expired", Value::Null),
-        link("env-soon", "2026-12-11T09:00:00.000Z", "reachable", Value::Null),
+        peer_link("env-boat", "2027-02-18T10:00:00.000Z", "reachable", &Value::Null),
+        peer_link("env-instabox", "2027-02-26T09:00:00.000Z", "reachable",
+                  &json!("Session revoked on InstaBox")),
+        peer_link("env-old", "2026-12-01T10:00:00.000Z", "expired", &Value::Null),
+        peer_link("env-soon", "2026-12-11T09:00:00.000Z", "reachable", &Value::Null),
         { "environmentId": "env-future", "label": "Future", "access": "root",
           "linkedAt": "2026-11-20T10:00:00.000Z", "expiresAt": "2027-02-18T10:00:00.000Z",
           "status": "reachable" },
+        peer_link("env-dark", "2027-02-18T10:00:00.000Z", "unreachable",
+                  &json!("connect ECONNREFUSED 100.64.0.9:3773")),
+        peer_link("env-quiet", "2027-02-18T10:00:00.000Z", "unreachable", &Value::Null),
     ]}))
     .expect("the list decodes");
     let health: Vec<(String, PeerLinkHealth, String)> = list
@@ -423,6 +555,8 @@ fn peer_links_read_reachable_failing_expired_and_expiring_soon() {
             ("env-instabox", "Failing"),
             ("env-old", "Expired"),
             ("env-soon", "Expires in 3 days"),
+            ("env-dark", "Not answering"),
+            ("env-quiet", "Not answering"),
         ],
         "a link with an access level this build cannot read is skipped"
     );
@@ -431,11 +565,97 @@ fn peer_links_read_reachable_failing_expired_and_expiring_soon() {
         "Session revoked on InstaBox",
         "a failing link says why"
     );
+    assert!(
+        matches!(health[4].1, PeerLinkHealth::Unreachable { .. })
+            && matches!(health[5].1, PeerLinkHealth::Unreachable { .. })
+    );
+    assert_eq!(
+        health[4].1.status_text(),
+        "connect ECONNREFUSED 100.64.0.9:3773",
+        "a link that does not answer says why it tried"
+    );
+    assert_eq!(
+        health[5].1.status_text(),
+        "Not answering right now.",
+        "one with no detail falls back to the standing words"
+    );
     let attention: Vec<bool> = health
         .iter()
         .map(|(_, health, _)| health.needs_attention())
         .collect();
-    assert_eq!(attention, [false, true, true, true]);
+    assert_eq!(attention, [false, true, true, true, true, true]);
+    let mut by_trouble = health.clone();
+    by_trouble.sort_by_key(|(_, health, _)| health.trouble_rank());
+    let order: Vec<&str> = by_trouble.iter().map(|(id, _, _)| id.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "env-old",
+            "env-instabox",
+            "env-dark",
+            "env-quiet",
+            "env-soon",
+            "env-boat"
+        ],
+        "worst first, ties in listing order"
+    );
+
+    let stale = decode_peer_links(&json!({ "links": [
+        peer_link("env-gone", "2026-12-01T10:00:00.000Z", "unreachable", &json!("ECONNREFUSED")),
+    ]}))
+    .expect("the list decodes");
+    assert!(
+        matches!(
+            PeerLinkHealth::of(&stale.links[0], NOW_MS),
+            PeerLinkHealth::Expired
+        ),
+        "a link that ran out is expired even when it also failed to answer"
+    );
+}
+
+/// `pullRequests.detail`'s answer for #49701 with the full Nightly `PullRequestCapabilities`,
+/// `PullRequestViewerPermissions` and `PullRequestMergeCapabilities` shapes.
+fn pull_request_detail() -> Value {
+    json!({
+        "provider": "github",
+        "capabilities": {
+            "diff": true, "comment": true,
+            "actions": ["merge", "ready", "draft", "close", "reopen", "delete-branch",
+                        "update-branch", "enable-auto-merge", "disable-auto-merge", "revert",
+                        "approve-workflows"],
+            "mergeMethods": ["merge", "squash", "rebase", "fast-forward"],
+            "deleteBranch": true,
+            "updateMethods": ["merge", "rebase"],
+            "search": true, "reactions": true, "viewedFiles": "host",
+            "review": { "inlineComment": true, "rangeComment": true, "reply": true,
+                        "resolve": true, "verdicts": ["comment", "approve", "request-changes"] },
+            "reviewers": { "request": true, "listCandidates": true, "searchCandidates": true },
+            "edit": { "changeRequest": true, "comment": true, "maintainerEdits": true },
+            "labels": true, "mentions": true, "referenceSigils": ["#"],
+            "checksAlwaysReport": true,
+        },
+        "viewerPermissions": {
+            "actions": ["merge", "ready", "close", "reopen"],
+            "comment": true, "resolve": true,
+            "verdicts": ["comment", "approve", "request-changes"],
+            "requestReviewers": true,
+        },
+        "projectId": "p1", "projectTitle": "t3code",
+        "workspaceRoot": "/w/t3code", "repository": "pingdotgg/t3code", "number": 49701,
+        "title": "feat(rust): native pull requests", "body": "## Summary\n\nBeside the list.",
+        "url": "https://github.com/pingdotgg/t3code/pull/49701",
+        "author": { "login": "juliusmarminge", "name": "Julius",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/51714798?v=4" },
+        "state": "open", "isDraft": true, "mergeability": "conflicting", "additions": 1204,
+        "deletions": 87, "changedFiles": 14, "headBranch": "feat/rust-prs", "baseBranch": "main",
+        "createdAt": "2026-12-06T10:00:00.000Z", "updatedAt": "2026-12-08T09:45:00.000Z",
+        "mergedAt": null, "closedAt": null,
+        "reviewers": [{ "login": "t3dotgg", "name": "Theo", "avatarUrl": null }],
+        "labels": [{ "name": "rust", "color": "dea584" }],
+        "checks": [{ "name": "check", "status": "pending", "description": null, "url": null }],
+        "mergeCapabilities": { "merge": true, "squash": true, "rebase": true,
+                               "fast-forward": true },
+    })
 }
 
 fn pull_request_entry(number: u64, updated: &str, fields: &Value) -> Value {
@@ -493,23 +713,7 @@ fn pull_requests_list_and_detail_decode_nightlys_shapes() {
     );
     assert!(!list.truncated);
 
-    let detail = decode_pull_request_detail(&json!({
-        "provider": "github", "capabilities": { "comment": true },
-        "viewerPermissions": { "comment": true }, "projectId": "p1", "projectTitle": "t3code",
-        "workspaceRoot": "/w/t3code", "repository": "pingdotgg/t3code", "number": 49701,
-        "title": "feat(rust): native pull requests", "body": "## Summary\n\nBeside the list.",
-        "url": "https://github.com/pingdotgg/t3code/pull/49701",
-        "author": { "login": "juliusmarminge", "name": "Julius", "avatarUrl": null },
-        "state": "open", "isDraft": true, "mergeability": "conflicting", "additions": 1204,
-        "deletions": 87, "changedFiles": 14, "headBranch": "feat/rust-prs", "baseBranch": "main",
-        "createdAt": "2026-12-06T10:00:00.000Z", "updatedAt": "2026-12-08T09:45:00.000Z",
-        "mergedAt": null, "closedAt": null,
-        "reviewers": [{ "login": "t3dotgg", "name": "Theo", "avatarUrl": null }],
-        "labels": [{ "name": "rust", "color": "dea584" }],
-        "checks": [{ "name": "check", "status": "pending", "description": null, "url": null }],
-        "mergeCapabilities": {}
-    }))
-    .expect("the detail decodes");
+    let detail = decode_pull_request_detail(&pull_request_detail()).expect("the detail decodes");
     assert_eq!(detail.number, 49701);
     assert_eq!(detail.state, PullRequestState::Open);
     assert_eq!(detail.mergeability, Mergeability::Conflicting);
@@ -517,8 +721,33 @@ fn pull_requests_list_and_detail_decode_nightlys_shapes() {
         (detail.additions, detail.deletions, detail.changed_files),
         (1204, 87, 14)
     );
+    assert_eq!(
+        detail
+            .author
+            .as_ref()
+            .and_then(|author| author.name.as_deref()),
+        Some("Julius")
+    );
+    assert!(detail.can_comment());
     assert_eq!(detail.reviewers.len(), 1);
     assert_eq!(detail.checks.len(), 1);
+
+    let mut viewer_refuses = pull_request_detail();
+    viewer_refuses["viewerPermissions"]["comment"] = json!(false);
+    assert!(
+        !decode_pull_request_detail(&viewer_refuses)
+            .expect("the detail decodes")
+            .can_comment(),
+        "the viewer's refusal decides even where the host allows"
+    );
+    let mut host_refuses = pull_request_detail();
+    host_refuses["capabilities"]["comment"] = json!(false);
+    assert!(
+        !decode_pull_request_detail(&host_refuses)
+            .expect("the detail decodes")
+            .can_comment(),
+        "the host's refusal decides even where the viewer allows"
+    );
 }
 
 fn issue(key: &str, updated: &str) -> Value {
@@ -532,6 +761,42 @@ fn issue(key: &str, updated: &str) -> Value {
         "assignees": [], "labels": [{ "name": "bug", "color": "d73a4a" }], "commentCount": 4,
         "projectId": "p1", "projectTitle": "t3code",
     })
+}
+
+/// The `issues.detail` answer for #4133 with the full `IssueCapabilities` and
+/// `IssueViewerPermissions` shapes, and a conversation whose second comment is from a deleted
+/// account.
+fn issue_detail() -> Value {
+    let mut detail = issue("4133", "2026-12-08T09:30:00.000Z");
+    for (key, value) in json!({
+        "writable": true,
+        "capabilities": { "create": true, "edit": true, "comment": true, "labels": true,
+                          "assignees": true, "reactions": true, "templates": true,
+                          "linkedPullRequests": true, "events": true, "search": true },
+        "viewerPermissions": { "setState": true, "comment": true, "edit": true,
+                               "labels": true, "assignees": true },
+        "states": [{ "category": "open", "name": "Open" },
+                   { "category": "closed", "name": "Closed", "closeReason": "completed" }],
+        "viewer": "t3dotgg", "events": [], "linkedPullRequests": [],
+        "body": "Picking an issue should open a thread **ready to work**.",
+        "comments": [
+            { "id": "c1",
+              "author": { "login": "juliusmarminge", "name": "Julius Marminge",
+                          "avatarUrl": "https://avatars.githubusercontent.com/u/51714798?v=4" },
+              "body": "The draft could carry the labels too.",
+              "createdAt": "2026-12-07T12:00:00.000Z", "url": null },
+            { "id": "c2", "author": null, "body": "(the account behind this one is deleted)",
+              "createdAt": "2026-12-07T13:00:00.000Z", "url": null },
+        ],
+        "commentsCursor": null
+    })
+    .as_object()
+    .into_iter()
+    .flatten()
+    {
+        detail[key] = value.clone();
+    }
+    detail
 }
 
 #[test]
@@ -559,31 +824,54 @@ fn issues_list_and_detail_decode_nightlys_shapes() {
     assert_eq!(list.entries[0].comment_count, 4);
     assert_eq!(list.trackers.len(), 1);
 
-    let mut detail = issue("4133", "2026-12-08T09:30:00.000Z");
-    for (key, value) in json!({
-        "writable": true, "capabilities": { "comment": true },
-        "viewerPermissions": { "setState": true, "comment": true },
-        "states": [{ "category": "open", "name": "Open" },
-                   { "category": "closed", "name": "Closed", "closeReason": "completed" }],
-        "viewer": "t3dotgg", "events": [], "linkedPullRequests": [],
-        "body": "Picking an issue should open a thread **ready to work**.",
-        "comments": [{ "id": "c1", "author": { "login": "juliusmarminge" },
-                       "body": "The draft could carry the labels too.",
-                       "createdAt": "2026-12-07T12:00:00.000Z", "url": null }],
-        "commentsCursor": null
-    })
-    .as_object()
-    .into_iter()
-    .flatten()
-    {
-        detail[key] = value.clone();
-    }
-    let detail = decode_issue_detail(&detail).expect("the detail decodes");
+    let detail = decode_issue_detail(&issue_detail()).expect("the detail decodes");
     assert_eq!(detail.display_key, "#4133");
     assert!(detail.writable);
     assert_eq!(detail.states.len(), 2);
-    assert_eq!(detail.comments.len(), 1);
+    assert_eq!(detail.comments.len(), 2);
+    assert_eq!(
+        detail.comments[0]
+            .author
+            .as_ref()
+            .and_then(|author| author.name.as_deref()),
+        Some("Julius Marminge")
+    );
+    assert_eq!(
+        detail.comments[1].author, None,
+        "a deleted account's comment keeps its place"
+    );
+    assert!(detail.can_comment());
+    assert!(detail.can_set_state());
+    let other_states: Vec<&str> = detail
+        .other_states()
+        .iter()
+        .map(|state| state.name.as_str())
+        .collect();
+    assert_eq!(other_states, ["Closed"]);
     assert_eq!(detail.comments_cursor, None);
+
+    let mut viewer_holds_state = issue_detail();
+    viewer_holds_state["viewerPermissions"]["setState"] = json!(false);
+    let detail = decode_issue_detail(&viewer_holds_state).expect("the detail decodes");
+    assert!(!detail.can_set_state());
+    assert!(detail.other_states().is_empty());
+    assert!(
+        detail.can_comment(),
+        "holding the state still leaves commenting"
+    );
+
+    let mut viewer_holds_comment = issue_detail();
+    viewer_holds_comment["viewerPermissions"]["comment"] = json!(false);
+    assert!(
+        !decode_issue_detail(&viewer_holds_comment)
+            .expect("the detail decodes")
+            .can_comment()
+    );
+
+    let mut unwritable = issue_detail();
+    unwritable["writable"] = json!(false);
+    let detail = decode_issue_detail(&unwritable).expect("the detail decodes");
+    assert!(!detail.can_comment() && !detail.can_set_state());
 }
 
 #[test]
@@ -602,9 +890,11 @@ fn a_usage_summary_totals_nightlys_buckets_sources_and_access_requests() {
         }
         bucket
     };
-    let totals = decode_usage_summary(&json!({
+    let mut summary = json!({
         "contractVersion": 6, "readAt": "2026-12-08T10:00:00.000Z", "timeZone": "UTC",
         "sinceDay": "2026-11-09", "untilDay": "2026-12-08",
+        "revision": "rev-2026-12-08T10:00:00Z",
+        "modelFilter": { "exclude": [{ "provider": "claude", "model": "claude-haiku-5-5" }] },
         "buckets": [
             bucket("2026-12-07", "claude", "claude-opus-5-5", 3.0,
                    Some(json!({ "input": 1.0, "cacheRead": 0.5, "cacheWrite": 0.5,
@@ -614,10 +904,17 @@ fn a_usage_summary_totals_nightlys_buckets_sources_and_access_requests() {
             { "day": "2026-12-08", "provider": "claude", "totals": "garbled" },
         ],
         "sources": [
-            { "fingerprint": { "provider": "claude" }, "status": "ok", "scannedFiles": 4,
+            { "fingerprint": { "hostId": "insta-host", "provider": "claude",
+                               "resolvedHomePath": "/Users/julius",
+                               "volumeId": "16777234:50331678",
+                               "physicalSourceId": "8B7F2C40-1A5B-4E6C" },
+              "status": "ok", "scannedFiles": 4,
               "skippedFiles": 0, "malformedRecords": 0, "distinctSessions": 3,
               "message": null },
-            { "fingerprint": { "provider": "codex" }, "status": "ok", "scannedFiles": 1,
+            { "fingerprint": { "hostId": "insta-host", "provider": "codex",
+                               "resolvedHomePath": "/Users/julius",
+                               "volumeId": "16777234:50331678" },
+              "status": "ok", "scannedFiles": 1,
               "skippedFiles": 0, "malformedRecords": 0, "distinctSessions": 1,
               "message": null, "refreshing": true },
         ],
@@ -626,8 +923,10 @@ fn a_usage_summary_totals_nightlys_buckets_sources_and_access_requests() {
         "scanDurationMs": 84,
         "accessRequests": [{ "instanceId": "cursor", "driver": "cursor", "provider": "cursor",
                              "paths": [] }]
-    }))
-    .expect("the summary decodes");
+    });
+    summary["buckets"][0]["unpricedTokens"] = json!(1_200);
+    summary["buckets"][0]["fastCostUsd"] = json!(0.75);
+    let totals = decode_usage_summary(&summary).expect("the summary decodes");
     assert_eq!(totals.tokens, 3 * 12_500, "the garbled bucket is skipped");
     assert!((totals.cost_usd - 6.0).abs() < 1e-9);
     assert_eq!(totals.sessions, 4);
@@ -689,6 +988,40 @@ fn malformed_utility_payloads_fail_with_a_typed_decode_error() {
         ShellStreamItem::decode(&json!({ "kind": "thread.updated", "sequence": "x" })),
         "shell stream item",
     );
+
+    let mut bad_capabilities = pull_request_detail();
+    bad_capabilities["capabilities"] = json!("all");
+    decode_error(
+        decode_pull_request_detail(&bad_capabilities),
+        "pull request",
+    );
+    let mut bad_permission = pull_request_detail();
+    bad_permission["viewerPermissions"] = json!({ "comment": "yes" });
+    decode_error(decode_pull_request_detail(&bad_permission), "pull request");
+    for key in ["capabilities", "viewerPermissions"] {
+        let mut listed = pull_request_detail();
+        listed[key] = json!([]);
+        decode_error(decode_pull_request_detail(&listed), "pull request");
+        let mut listed = issue_detail();
+        listed[key] = json!([true, true]);
+        decode_error(decode_issue_detail(&listed), "issue");
+    }
+
+    let sleepy = decode_peer_links(&json!({ "links": [
+        peer_link("env-boat", "2027-02-18T10:00:00.000Z", "reachable", &Value::Null),
+        { "environmentId": "env-asleep", "label": "asleep",
+          "access": "full-access", "linkedAt": "2026-11-20T10:00:00.000Z",
+          "expiresAt": "2027-02-18T10:00:00.000Z", "status": "asleep" },
+    ]}))
+    .expect("an unreadable status skips its link, not the list");
+    let ids: Vec<&str> = sleepy
+        .links
+        .iter()
+        .map(|link| link.environment_id.as_str())
+        .collect();
+    assert_eq!(ids, ["env-boat"], "the asleep link is skipped");
+    let junk = decode_peer_links(&json!({ "links": [7] })).expect("a junk entry is skipped");
+    assert!(junk.links.is_empty());
 }
 
 #[test]

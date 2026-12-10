@@ -241,10 +241,10 @@ pub fn hairline(palette: &Palette) -> El {
     el().w_full().h(1.0).fill(palette.border)
 }
 
-/// An outward link (`InlineButton` with a trailing `ExternalLinkIcon`): medium text in the muted
-/// ink, brightening to the foreground with its glyph under the pointer. The caller attaches the
-/// press that opens it.
-pub fn link_chip(key: &str, label: &str, palette: &Palette) -> El {
+/// The number that opens a pull request or issue on its host (`NumberLink` in
+/// `PullRequestDetailCrumbs`): medium weight in its state's ink, then the `size-2.5` external
+/// link glyph.
+pub fn number_link(key: &str, label: &str, ink: Color) -> El {
     row()
         .key(key.to_owned())
         .role("link")
@@ -252,16 +252,19 @@ pub fn link_chip(key: &str, label: &str, palette: &Palette) -> El {
         .gap(2.0)
         .center_y()
         .cursor(Cursor::Pointer)
-        .hover_group()
-        .child(
-            text(label.to_owned())
-                .font(type_::SMALL_MEDIUM)
-                .color(palette.muted)
-                .group_color(palette.foreground)
-                .truncate()
-                .min_w(0.0),
-        )
-        .child(glyph(&icons::EXTERNAL_LINK, 12.0, palette.muted).group_color(palette.foreground))
+        .child(text(label.to_owned()).font(type_::SMALL_MEDIUM).color(ink))
+        .child(glyph(&icons::EXTERNAL_LINK, 10.0, ink))
+}
+
+/// The repository or scope before a detail's [`number_link`]: muted, medium, truncating first.
+pub fn crumb_scope(key: &str, scope: &str, palette: &Palette) -> El {
+    text(scope.to_owned())
+        .key(key.to_owned())
+        .font(type_::SMALL_MEDIUM)
+        .color(palette.muted)
+        .truncate()
+        .min_w(0.0)
+        .shrink()
 }
 
 /// A 6-point status dot.

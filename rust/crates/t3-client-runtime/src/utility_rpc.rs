@@ -838,13 +838,30 @@ impl PullRequestRef {
 
 /// What the viewer may do (`capabilities` and `viewerPermissions`): a permission the host
 /// reports nothing about is granted, so a refusal comes from the host rather than a missing control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Gate {
+    comment: bool,
+    set_state: bool,
+}
+
+/// [`Gate`]'s keys. A derived struct also reads a JSON array by position, where Nightly's schema
+/// accepts only an object, so [`Gate`] reads an object first.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GateFields {
     #[serde(default = "yes")]
     comment: bool,
     #[serde(default = "yes")]
     set_state: bool,
+}
+
+impl<'de> Deserialize<'de> for Gate {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let fields = serde_json::Map::<String, Value>::deserialize(deserializer)?;
+        let GateFields { comment, set_state } =
+            GateFields::deserialize(Value::Object(fields)).map_err(serde::de::Error::custom)?;
+        Ok(Self { comment, set_state })
+    }
 }
 
 impl Default for Gate {

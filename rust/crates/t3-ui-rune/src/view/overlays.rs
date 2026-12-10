@@ -70,16 +70,24 @@ fn meta_dot(palette: &Palette) -> El {
 
 /// `ThreadCommandSubtitle`: the project's icon and title · the environment · the branch (a
 /// worktree's folder glyph before it) · the provider's mark · `Current thread`.
-fn thread_subtitle(app: &App, thread: &PaletteThread, palette: &Palette) -> El {
+/// The project's decoded favicon is keyed `palette/<row>/favicon`, so the parity export can count
+/// the rows that draw it rather than the monogram fallback.
+fn thread_subtitle(app: &App, key: &str, thread: &PaletteThread, palette: &Palette) -> El {
     let ink = faint(palette);
     let mut parts: Vec<El> = Vec::new();
     let mut place = row().gap(4.0).center_y().min_w(0.0).shrink();
     if let Some(project) = &thread.project_title {
-        let icon = match (thread.workspace_root.as_deref(), app.favicons.as_deref()) {
-            (Some(root), Some(cache)) => {
+        let favicon = thread
+            .workspace_root
+            .as_deref()
+            .zip(app.favicons.as_deref())
+            .filter(|(root, cache)| cache.image(root).is_some());
+        let icon = match favicon {
+            Some((root, cache)) => {
                 crate::favicons::project_icon(cache, root, &thread.badge, 12.0, palette)
+                    .key(format!("palette/{key}/favicon"))
             }
-            _ => crate::view::monogram_at(&thread.badge, 12.0, palette),
+            None => crate::view::monogram_at(&thread.badge, 12.0, palette),
         };
         place = place.child(icon).child(
             text(project.clone())
@@ -194,7 +202,7 @@ fn palette_row(app: &App, index: usize, item: &PaletteItem, active: bool, palett
     if let Some(thread) = &item.thread {
         body = body
             .child(title_line)
-            .child(thread_subtitle(app, thread, palette));
+            .child(thread_subtitle(app, &item.key, thread, palette));
     } else {
         body = body.child(title_line);
         if !item.detail.is_empty() {
@@ -266,7 +274,11 @@ fn palette_row(app: &App, index: usize, item: &PaletteItem, active: bool, palett
         );
     }
     if item.opens_submenu() {
-        entry = entry.child(glyph(&icons::CHEVRON_RIGHT, 16.0, faint(palette)).mr(-2.0));
+        entry = entry.child(
+            glyph(&icons::CHEVRON_RIGHT, 16.0, faint(palette))
+                .key(format!("palette/{}/submenu", item.key))
+                .mr(-2.0),
+        );
     }
     if active {
         motion::hover_surface(entry.fill(palette.accent), palette.accent)

@@ -141,6 +141,11 @@ pub struct UiParityMetrics {
     /// Every row the command palette lists, top to bottom by key, scrolled into view or not;
     /// empty while it is closed.
     pub palette_rows: Vec<String>,
+    /// How many of the palette's rows draw their project's favicon while it is open, `None` while
+    /// it is closed.
+    pub palette_favicons: Option<u32>,
+    /// Each option a palette submenu draws, as `<row>><option>`; empty while it is closed.
+    pub palette_submenus: Vec<String>,
 }
 
 /// One scenario rendered in one appearance: what `--ui-parity-export` writes as
@@ -326,13 +331,20 @@ mod tests {
                 "media_bubble_gap",
                 "media_left_gap",
                 "notice_past_worked_for",
-                "palette_rows"
+                "palette_rows",
+                "palette_favicons",
+                "palette_submenus"
             ]
         );
         assert_eq!(value["scenario"], "chat-rich-markdown");
         assert_eq!(value["appearance"], "dark");
         assert!(value["metrics"]["modal_rect"].is_null());
         assert_eq!(value["metrics"]["nav_width"], 240.0);
+        assert!(value["metrics"]["palette_favicons"].is_null());
+        assert_eq!(
+            value["metrics"]["palette_submenus"],
+            Value::Array(Vec::new())
+        );
         assert_eq!(snapshot.file_stem(), "chat-rich-markdown.dark");
         assert_eq!(
             snapshot.snapshot_file_name(),

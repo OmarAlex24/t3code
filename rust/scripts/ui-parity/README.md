@@ -14,7 +14,10 @@ Twelve scenarios, each rendered in light and dark at 1440x900 from offline fixtu
 ## Run
 
 `rust/scripts/ui-parity/run_all.sh` runs the whole gate: `cargo test -p t3-parity-harness`, the
-export into a temporary directory it removes on exit, then the comparison below.
+export into a temporary directory it removes on exit, then the comparison below. It exits with
+`compare_parity.py`'s code (`0` clean, `1` an unlisted failure, `2` unreadable input), a failing
+step's own exit code, `130` on SIGINT or `143` on SIGTERM — either signal kills the running
+step's whole process tree within about two seconds.
 
 Step by step, from the repository root:
 
@@ -26,8 +29,8 @@ python3 rust/scripts/ui-parity/compare_parity.py --rust-dir /tmp/ui-parity \
 
 The export writes `<scenario>.<appearance>.png` and `<scenario>.<appearance>.snapshot.json`
 (`UiParitySnapshot` in `t3-parity-harness`: keyed rects, visible texts, audit problems and
-metrics). Labels counted from the wall clock, such as a live turn's "Working for", vary between
-runs; no check reads them.
+metrics). The export pins the clock to one instant, so labels counted from it — a live turn's
+"Working for", a snoozed thread's wake — render the same on every run.
 
 ## Checks
 

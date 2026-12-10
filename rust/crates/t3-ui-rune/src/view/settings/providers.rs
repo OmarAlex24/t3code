@@ -905,7 +905,9 @@ fn status_content(
         .and_then(|live| live.auth.email.as_deref())
         .map(str::trim)
         .filter(|email| !email.is_empty());
-    let mut summary = row().w_full().gap(6.0).center_y();
+    // `flex-wrap gap-x-1.5`: a detail too long to sit beside the headline takes its own line
+    // and wraps there, instead of squeezing into the room the headline leaves.
+    let mut summary = row().w_full().flex_wrap().gaps(0.0, 6.0).center_y();
     if let Some(email) = email {
         summary = summary
             .children(
@@ -930,7 +932,14 @@ fn status_content(
             .child(small(status.headline.clone()));
     }
     if let Some(detail) = &status.detail {
-        summary = summary.child(small(format!("· {detail}")).grow(1.0));
+        summary = summary.child(
+            small(format!("· {detail}"))
+                .key(format!(
+                    "settings/provider/{}/status-detail",
+                    row_model.instance_id
+                ))
+                .shrink(),
+        );
     }
     let mut content = col().w_full().gap(4.0).child(summary);
     let can_update =

@@ -673,9 +673,21 @@ fn window_waker(link: Option<&Link>) -> rune::Waker {
     })
 }
 
-/// The wall clock in Unix milliseconds.
+/// The instant [`now_ms`] answers once pinned: the offline UI parity export reads a fixed clock
+/// so every relative label renders the same on every run.
+static PINNED_CLOCK: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+
+/// Pins [`now_ms`] to `at_ms` for the rest of the process; the first pin wins.
+pub fn pin_clock(at_ms: i64) {
+    let _ = PINNED_CLOCK.set(at_ms);
+}
+
+/// The wall clock in Unix milliseconds, or the pinned instant.
 #[must_use]
 pub fn now_ms() -> i64 {
+    if let Some(at_ms) = PINNED_CLOCK.get() {
+        return *at_ms;
+    }
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| {
