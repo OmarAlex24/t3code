@@ -12,6 +12,7 @@ use rune::{
     Transition, Tx, col, el, row, text,
 };
 use rune_kit::{CodeFrame, Kit, Markdown, MarkdownStyle, TextInput};
+use serde_json::Value;
 use t3_client_runtime::commands::ApprovalDecision;
 use t3_client_runtime::view_model::background_work::BackgroundWork;
 use t3_client_runtime::view_model::requests::{
@@ -235,17 +236,18 @@ const CODE_LABEL: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0).mono();
 const TOOL_OUTPUT: TextStyle = TextStyle::new(13.0, 400.0).lh(21.0).mono();
 
 /// `ChatMarkdown`'s look (`.chat-markdown` in `index.css`) on Rune Kit's renderer, its prose
-/// in `ink`: the heading scale at 1.3 line height, `0.65rem` block rhythm, the inline code pill,
-/// info-coloured links, a 35% quote rule and row-hairline tables with a semibold header.
+/// in `ink` at the device's interface size and code at its code size: the heading scale at 1.3
+/// line height, `0.65rem` block rhythm, the inline code pill, info-coloured links, a 35% quote
+/// rule and row-hairline tables with a semibold header.
 pub fn markdown_style(kit: &Kit, palette: &Palette, ink: Color) -> MarkdownStyle {
     const BLOCK: f32 = 10.4;
-    let heading = |size: f32| TextStyle::new(size, 600.0).lh(size * 1.3);
+    let heading = |size: f32| palette.ui(TextStyle::new(size, 600.0).lh(size * 1.3));
     let hairline = palette.hairline(0.6);
     MarkdownStyle::from_kit(kit)
         .text(ink)
         .muted(palette.muted)
         .heading_color(palette.foreground)
-        .body_font(PROSE)
+        .body_font(palette.ui(PROSE))
         .heading_font(1, heading(20.0))
         .heading_font(2, heading(18.0))
         .heading_font(3, heading(16.0))
@@ -280,7 +282,7 @@ pub fn markdown_style(kit: &Kit, palette: &Palette, ink: Color) -> MarkdownStyle
         .code_block(Color::TRANSPARENT, Color::TRANSPARENT)
         .code_block_radius(metrics::RADIUS_MD)
         .code_block_padding(14.0, 12.0)
-        .code_block_font(CODE)
+        .code_block_font(palette.code(CODE))
         .code_block_text(palette.code_foreground)
         .plain_code_text(palette.code_foreground)
         .table_outline(None)
@@ -512,7 +514,7 @@ static SHELL_PROMPT: rune::Icon = rune::Icon {
 fn language_mark(block: &str, language: String, palette: &Palette) -> El {
     if !is_shell(&language) {
         return text(language)
-            .font(CODE_LABEL)
+            .font(palette.ui(CODE_LABEL))
             .color(palette.code_foreground.alpha(0.72))
             .truncate()
             .shrink();
@@ -783,7 +785,8 @@ fn wire_links(
         .on_link_tx(|app: &mut App, url: &str, tx: &mut Tx| open_link(app, url, tx))
 }
 
-/// The icons file chips draw ahead of their label (`PierreEntryIcon`): folder, Rust, document.
+/// The icons file chips draw ahead of their label (`PierreEntryIcon`): folder (an app bundle's
+/// too), Rust, document.
 fn file_glyphs(app: &App, palette: &Palette) -> [rune::Image; 3] {
     [
         links::FileIcon::Folder,
@@ -803,7 +806,7 @@ fn file_glyphs(app: &App, palette: &Palette) -> [rune::Image; 3] {
 fn file_chip_glyph(url: &str, glyphs: &[rune::Image; 3]) -> Option<rune::Pixels> {
     let path = links::split_file_position(&links::file_chip_target(url)?).path;
     let glyph = match links::FileIcon::of(&path, links::is_local_dir(&path)) {
-        links::FileIcon::Folder => &glyphs[0],
+        links::FileIcon::Folder | links::FileIcon::AppBundle => &glyphs[0],
         links::FileIcon::Rust => &glyphs[1],
         links::FileIcon::Document => &glyphs[2],
     };
@@ -946,7 +949,7 @@ fn user_meta(app: &App, id: &str, body: &str, at: Option<i64>, palette: &Palette
             .children(at.map(|at| {
                 text(clock_label(at, app.now_ms, None))
                     .key(format!("turn/{id}/time"))
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(palette.muted)
                     .font_features([(*b"tnum", 1)])
             }))
@@ -1041,7 +1044,7 @@ fn message_media(
     };
     let name = |image: &MessageImage| {
         text(image.name.clone())
-            .font(TextStyle::new(11.0, 400.0).lh(16.0))
+            .font(palette.ui(TextStyle::new(11.0, 400.0).lh(16.0)))
             .color(palette.muted.alpha(palette.muted.a * 0.7))
             .align(Align::Center)
             .wrap_anywhere()
@@ -1126,7 +1129,7 @@ fn worked_for(id: &str, label: &str, open: bool, palette: &Palette) -> El {
                 .on_press_tx(fold_toggle(fold, format!("worked/{id}/toggle")))
                 .child(
                     text(label.to_owned())
-                        .font(PROSE)
+                        .font(palette.ui(PROSE))
                         .color(palette.muted)
                         .group_color(palette.foreground),
                 )
@@ -1173,7 +1176,7 @@ fn assistant_turn(
 ) -> El {
     let reply = if body.is_empty() {
         text(if streaming { "Thinking…" } else { "" })
-            .font(type_::BODY)
+            .font(palette.ui(type_::BODY))
             .color(palette.muted)
     } else {
         chat_markdown(
@@ -1288,7 +1291,7 @@ fn reply_meta(
         .children(at.map(|at| {
             text(clock_label(at, app.now_ms, None))
                 .key(format!("turn/{id}/time"))
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.muted)
         }))
 }
@@ -1352,7 +1355,7 @@ fn working_row(since: Option<i64>, now_ms: i64, palette: &Palette) -> El {
                 text(label)
                     .key("timeline/working/label")
                     .role("status")
-                    .font(PROSE)
+                    .font(palette.ui(PROSE))
                     .color(palette.muted)
                     .font_features([(*b"tnum", 1)]),
             ),
@@ -1455,7 +1458,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
         .gap(8.0)
         .child(
             text(card.title.clone())
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(palette.foreground)
                 .truncate()
                 .shrink()
@@ -1464,7 +1467,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
         .children(card.remote.as_ref().map(|remote| {
             text(format!("on {}", remote.label))
                 .key(format!("turn/{id}/environment"))
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.muted)
         }));
     let lines = col().grow(1.0).min_w(0.0).child(title).child(
@@ -1473,7 +1476,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
                 .clone()
                 .unwrap_or_else(|| card.state.label().to_owned()),
         )
-        .font(TextStyle::new(11.0, 400.0).lh(17.875))
+        .font(palette.ui(TextStyle::new(11.0, 400.0).lh(17.875)))
         .color(tone)
         .truncate()
         .w_full(),
@@ -1507,7 +1510,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
     if detail.is_some() && card.state != SubagentState::Completed {
         line = line.child(
             text(card.state.label())
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(tone)
                 .shrink(),
         );
@@ -1515,7 +1518,7 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
     line = line.children(card.elapsed_ms(app.now_ms).map(|elapsed| {
         text(agent_elapsed(elapsed))
             .key(format!("turn/{id}/elapsed"))
-            .font(type_::SMALL)
+            .font(palette.ui(type_::SMALL))
             .color(palette.muted)
             .font_features([(*b"tnum", 1)])
     }));
@@ -1685,7 +1688,7 @@ fn live_thought(id: &str, body: &str, palette: &Palette) -> El {
         .child(
             text(words.clone())
                 .key(format!("turn/{id}/thought-line"))
-                .font(PROSE)
+                .font(palette.ui(PROSE))
                 .color(palette.secondary)
                 .group_color(palette.foreground)
                 .max_lines(4)
@@ -1727,7 +1730,7 @@ fn reasoning(
         &icons::BRAIN,
         palette.icon_muted,
         text(headline.clone())
-            .font(type_::BODY)
+            .font(palette.ui(type_::BODY))
             .color(palette.secondary)
             .group_color(palette.foreground)
             .truncate(),
@@ -1805,7 +1808,7 @@ fn inline_button(
         .key(key)
         .role("button")
         .label(words.to_owned())
-        .child(text(words.to_owned()).font(font).color(ink))
+        .child(text(words.to_owned()).font(palette.ui(font)).color(ink))
         // `hover:underline underline-offset-2`.
         .child(
             el().h(1.0)
@@ -1840,7 +1843,7 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
     let mut label = row().gap(6.0).center_y().child(
         text(card.label.clone())
             .key(format!("tool/{}/label", card.id))
-            .font(type_::BODY)
+            .font(palette.ui(type_::BODY))
             .color(palette.secondary)
             .group_color(palette.foreground)
             .truncate()
@@ -1851,12 +1854,12 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
         label = label
             .child(
                 text(format!("+{additions}"))
-                    .font(type_::MONO_SMALL)
+                    .font(palette.ui(type_::MONO_SMALL))
                     .color(palette.addition),
             )
             .child(
                 text(format!("-{deletions}"))
-                    .font(type_::MONO_SMALL)
+                    .font(palette.ui(type_::MONO_SMALL))
                     .color(palette.deletion),
             );
     }
@@ -1886,7 +1889,11 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
                 .exit_code
                 .map_or_else(|| "Failed".to_owned(), |code| format!("exit {code}"));
             label
-                .child(text(code).font(type_::SMALL).color(palette.error))
+                .child(
+                    text(code)
+                        .font(palette.ui(type_::SMALL))
+                        .color(palette.error),
+                )
                 .child(glyph(&icons::CIRCLE_X, 13.0, palette.error.alpha(0.7)))
         }
         ToolState::Done => label,
@@ -1938,7 +1945,7 @@ fn tool_details(card: &ToolCard, palette: &Palette) -> Vec<El> {
                 .pb(4.0)
                 .child(
                     text(command.clone())
-                        .font(TOOL_OUTPUT)
+                        .font(palette.code(TOOL_OUTPUT))
                         .color(palette.foreground.alpha(0.85))
                         .wrap_anywhere()
                         .selectable(true)
@@ -1965,7 +1972,7 @@ fn tool_details(card: &ToolCard, palette: &Palette) -> Vec<El> {
                 } else {
                     line.clone()
                 })
-                .font(TOOL_OUTPUT)
+                .font(palette.code(TOOL_OUTPUT))
                 .color(palette.secondary)
                 .wrap()
                 .selectable(true)
@@ -1982,6 +1989,248 @@ fn tool_details(card: &ToolCard, palette: &Palette) -> Vec<El> {
         );
     }
     details
+}
+
+/// `HTML_RENDER_TOOL_NAME`.
+const HTML_RENDER_TOOL: &str = "html_render";
+
+/// The MCP server names T3 Code's own tools come under (`resolveT3McpToolId`).
+const T3_MCP_SERVERS: [&str; 5] = [
+    "t3-code",
+    "t3_code",
+    "t3code",
+    "t3-code-direct",
+    "t3_code_direct",
+];
+
+/// `HTML_RENDER_MIN_HEIGHT`..=`HTML_RENDER_MAX_HEIGHT`: a page frame's height bounds.
+const HTML_RENDER_HEIGHTS: RangeInclusive<f32> = 80.0..=2000.0;
+
+/// `HTML_RENDER_COLUMN_WIDTH`: the column width the agent measured its page at.
+const HTML_RENDER_COLUMN_WIDTH: f32 = 728.0;
+
+/// The page an `html_render` call published (`HtmlRenderReference` in
+/// `packages/shared/src/htmlRender.ts`): its attachment, title, the agent's height and the
+/// heights it measured at each width, narrowest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HtmlRenderItem {
+    /// The `text/html` attachment the page is served from.
+    pub attachment_id: String,
+    /// The page's title, trimmed to 200 characters (`HTML` when blank).
+    pub title: String,
+    /// The agent's height for the page, held to [`HTML_RENDER_HEIGHTS`].
+    pub height: f32,
+    /// `(width, height)` measurements, sorted by width.
+    pub heights: Vec<(u16, f32)>,
+}
+
+impl HtmlRenderItem {
+    /// `htmlRenderFrameHeight` before the live page reports its own: the measurement at
+    /// `width` (the taller neighbour between two), capped at the agent's height when the
+    /// column-width measurement overshoots it.
+    #[must_use]
+    pub fn frame_height(&self, width: f32) -> f32 {
+        let clamp = |height: f32| {
+            height
+                .round()
+                .clamp(*HTML_RENDER_HEIGHTS.start(), *HTML_RENDER_HEIGHTS.end())
+        };
+        let measured = |at: f32| {
+            let above = self.heights.iter().position(|&(w, _)| f32::from(w) >= at);
+            let Some(above) = above else {
+                return self.heights.last().map_or(self.height, |&(_, h)| h);
+            };
+            let low = if f32::from(self.heights[above].0) > at {
+                above.saturating_sub(1)
+            } else {
+                above
+            };
+            self.heights[low].1.max(self.heights[above].1)
+        };
+        if self.heights.is_empty() {
+            return clamp(self.height);
+        }
+        let cap = if measured(HTML_RENDER_COLUMN_WIDTH) > self.height {
+            self.height
+        } else {
+            *HTML_RENDER_HEIGHTS.end()
+        };
+        clamp(cap.min(measured(width)))
+    }
+}
+
+/// Whether `name` is T3 Code's `html_render` tool, bare or under one of its MCP servers
+/// (`mcp__t3-code__html_render`, `t3-code.html_render`).
+fn is_html_render_tool(name: &str) -> bool {
+    let name = name.trim();
+    if name == HTML_RENDER_TOOL {
+        return true;
+    }
+    if let Some((server, tool)) = name
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split_once("__"))
+    {
+        return tool == HTML_RENDER_TOOL
+            && T3_MCP_SERVERS.contains(&server.to_ascii_lowercase().as_str());
+    }
+    T3_MCP_SERVERS.iter().any(|server| {
+        name.get(..server.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(server))
+            && name[server.len()..]
+                .strip_prefix(['.', ':', '/'])
+                .is_some_and(|tool| tool == HTML_RENDER_TOOL)
+    })
+}
+
+/// `readHtmlRenderReference`: a well-formed reference, its title and heights held in bounds.
+fn read_html_render(value: &Value) -> Option<HtmlRenderItem> {
+    let number = |value: &Value| {
+        serde_json::from_value::<f32>(value.clone())
+            .ok()
+            .filter(|n| n.is_finite())
+    };
+    let attachment_id = value.get("attachmentId")?.as_str()?;
+    let height = number(value.get("height")?)?;
+    if attachment_id.is_empty() || attachment_id.len() > 256 {
+        return None;
+    }
+    let title: String = value
+        .get("title")?
+        .as_str()?
+        .trim()
+        .chars()
+        .take(200)
+        .collect();
+    let clamp = |h: f32| {
+        h.round()
+            .clamp(*HTML_RENDER_HEIGHTS.start(), *HTML_RENDER_HEIGHTS.end())
+    };
+    let measured = value
+        .get("heights")
+        .and_then(Value::as_array)
+        .filter(|entries| (1..=24).contains(&entries.len()))
+        .and_then(|entries| {
+            entries
+                .iter()
+                .map(|entry| match entry.as_array()?.as_slice() {
+                    [width, height] => {
+                        let width = u16::try_from(width.as_u64()?).ok()?;
+                        (1..=10_000)
+                            .contains(&width)
+                            .then(|| Some((width, clamp(number(height)?))))
+                            .flatten()
+                    }
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        });
+    let mut heights = measured.unwrap_or_default();
+    heights.sort_by_key(|&(width, _)| width);
+    Some(HtmlRenderItem {
+        attachment_id: attachment_id.to_owned(),
+        title: if title.is_empty() {
+            "HTML".to_owned()
+        } else {
+            title
+        },
+        height: clamp(height),
+        heights,
+    })
+}
+
+/// The page a tool's `output` publishes: an `htmlRender` reference on the output itself, on
+/// its `structuredContent`, or in a text block's JSON. A failed call publishes none.
+fn html_render_output(output: &Value) -> Option<HtmlRenderItem> {
+    let parsed;
+    let output = match output {
+        Value::String(text) => {
+            parsed = serde_json::from_str::<Value>(text).ok()?;
+            &parsed
+        }
+        other => other,
+    };
+    if output.get("isError") == Some(&Value::Bool(true)) {
+        return None;
+    }
+    let texts = output
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|block| block.get("text").and_then(Value::as_str))
+        .filter_map(|text| serde_json::from_str::<Value>(text).ok());
+    std::iter::once(output.clone())
+        .chain(output.get("structuredContent").cloned())
+        .chain(texts)
+        .find_map(|candidate| candidate.get("htmlRender").and_then(read_html_render))
+}
+
+/// The page an `html_render` call named `tool_name` published in `output`; none for any other
+/// tool.
+#[must_use]
+pub fn html_render_item(tool_name: &str, output: &Value) -> Option<HtmlRenderItem> {
+    is_html_render_tool(tool_name)
+        .then(|| html_render_output(output))
+        .flatten()
+}
+
+/// The page a finished T3 tool card carries. The view model keeps a call's output, not its
+/// tool name, but only `html_render` answers with an `htmlRender` reference.
+fn card_html_render(card: &ToolCard) -> Option<HtmlRenderItem> {
+    if card.kind != ToolKind::Tool
+        || card.state != ToolState::Done
+        || card.icon != WorkIcon::T3Code
+        || !card.output.iter().any(|line| line.contains("htmlRender"))
+    {
+        return None;
+    }
+    html_render_output(&Value::String(card.output.join("\n"))).or_else(|| {
+        card.output
+            .iter()
+            .find_map(|line| html_render_output(&Value::String(line.clone())))
+    })
+}
+
+/// `HtmlRenderFrame`'s slot: a box as tall as the page will be at `width`, titled, with the
+/// full-screen control where the live page puts it. The live page lands here.
+#[must_use]
+pub fn render_html_card(item: &HtmlRenderItem, width: f32, palette: &Palette) -> El {
+    let key = format!("html-render/{}", item.attachment_id);
+    let expand = el()
+        .key(format!("{key}/expand"))
+        .role("button")
+        .label("Open full screen")
+        .size(24.0, 24.0)
+        .radius(metrics::RADIUS_MD)
+        .center()
+        .fill(palette.background.alpha(0.8))
+        .backdrop_blur(12.0)
+        .border(1.0, palette.hairline(0.6))
+        .group_opacity(0.0, 1.0)
+        .child(glyph(&icons::MAXIMIZE_2, 14.0, palette.muted));
+    col()
+        .key(key)
+        .role("figure")
+        .label(item.title.clone())
+        .w_full()
+        .h(item.frame_height(width))
+        .radius(metrics::RADIUS_LG)
+        .fill(palette.card)
+        .border(1.0, palette.hairline(0.6))
+        .clip_rounded(metrics::RADIUS_LG)
+        .hover_group()
+        .center()
+        .px(24.0)
+        .gap(8.0)
+        .child(glyph(&icons::CODE_XML, 20.0, palette.icon_muted))
+        .child(
+            text(item.title.clone())
+                .font(palette.ui(type_::SMALL))
+                .color(palette.muted)
+                .truncate()
+                .shrink(),
+        )
+        .child(expand.pin(None, Some(8.0), Some(8.0), None))
 }
 
 fn notice(id: &str, body: &str, tone: Tone, palette: &Palette) -> El {
@@ -2002,7 +2251,10 @@ fn notice(id: &str, body: &str, tone: Tone, palette: &Palette) -> El {
     work_line(
         glyph_icon,
         icon_ink,
-        text(body.to_owned()).font(font).color(ink).wrap(),
+        text(body.to_owned())
+            .font(palette.ui(font))
+            .color(ink)
+            .wrap(),
     )
     .key(format!("notice/{id}"))
 }
@@ -2042,7 +2294,7 @@ fn request_shell(
             ))
             .child(
                 text(label.to_owned())
-                    .font(type_::BODY_MEDIUM)
+                    .font(palette.ui(type_::BODY_MEDIUM))
                     .color(palette.foreground)
                     .grow(1.0),
             ),
@@ -2077,7 +2329,7 @@ fn state_line(state: &RequestState, responding: bool, palette: &Palette) -> El {
         .child(if sending { motion::spin(mark) } else { mark })
         .child(
             text(words)
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(color)
                 .wrap()
                 .shrink(),
@@ -2125,7 +2377,7 @@ fn approval(app: &App, card: &ApprovalCard, palette: &Palette) -> El {
                 .border(1.0, palette.border)
                 .child(
                     text(detail.clone())
-                        .font(type_::MONO)
+                        .font(palette.ui(type_::MONO))
                         .color(palette.code_foreground)
                         .wrap()
                         .selectable(true)
@@ -2136,7 +2388,7 @@ fn approval(app: &App, card: &ApprovalCard, palette: &Palette) -> El {
     if let Some(reason) = &card.reason {
         shell = shell.child(
             text(reason.clone())
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.muted)
                 .wrap(),
         );
@@ -2209,7 +2461,7 @@ fn option_chip(app: &App, card: &UserInputCard, question: &InputQuestion, palett
             .help(option.description.clone())
             .child(
                 text(option.label.clone())
-                    .font(type_::SMALL_MEDIUM)
+                    .font(palette.ui(type_::SMALL_MEDIUM))
                     .color(if selected {
                         palette.primary
                     } else {
@@ -2253,13 +2505,13 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
         if !question.header.is_empty() {
             block = block.child(
                 text(question.header.clone())
-                    .font(type_::LABEL)
+                    .font(palette.ui(type_::LABEL))
                     .color(palette.muted),
             );
         }
         block = block.child(
             text(question.question.clone())
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.foreground)
                 .wrap(),
         );
@@ -2342,7 +2594,7 @@ fn background_line(app: &App, work: &BackgroundWork, palette: &Palette) -> El {
             text(work.title.clone())
                 .key("timeline/background/title")
                 .role("status")
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(ink)
                 .truncate()
                 .shrink(),
@@ -2351,7 +2603,7 @@ fn background_line(app: &App, work: &BackgroundWork, palette: &Palette) -> El {
         words = words.child(
             text(detail.clone())
                 .key("timeline/background/detail")
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(faint)
                 .truncate()
                 .grow(1.0)
@@ -2371,7 +2623,7 @@ fn background_line(app: &App, work: &BackgroundWork, palette: &Palette) -> El {
         actions = actions.child(
             text(duration_label((app.now_ms - started).max(1_000)))
                 .key("timeline/background/elapsed")
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(ink)
                 .font_features([(*b"tnum", 1)]),
         );
@@ -2461,7 +2713,18 @@ fn entry(
             text: body,
             active,
         } => reasoning(app, id, (body, *active, live), kit, palette),
-        TimelineEntry::Tool(card) => tool_card(app, card, palette),
+        TimelineEntry::Tool(card) => match card_html_render(card) {
+            Some(page) => {
+                let lane = app.lane_width.get();
+                let width = if lane > 0.0 {
+                    lane
+                } else {
+                    HTML_RENDER_COLUMN_WIDTH
+                };
+                render_html_card(&page, width, palette)
+            }
+            None => tool_card(app, card, palette),
+        },
         TimelineEntry::Subagent(card) => subagent_row(app, card, palette),
         TimelineEntry::Notice {
             id,
@@ -2507,6 +2770,8 @@ pub fn turn_folds(entries: &[TimelineEntry]) -> Vec<Option<usize>> {
             let before_reply = reply.is_none_or(|reply| index < reply);
             let folds = match &entries[index] {
                 TimelineEntry::Reasoning { .. } => true,
+                // A rendered page stays in sight, as Nightly never folds `html-render` rows.
+                TimelineEntry::Tool(card) if card_html_render(card).is_some() => false,
                 TimelineEntry::Tool(card) => before_reply || card.state == ToolState::Done,
                 // A live subagent stays in sight (`liveSubagentEntryIds`).
                 TimelineEntry::Subagent(card) => before_reply && !card.state.active(),
@@ -2659,7 +2924,7 @@ fn history_control(app: &App, anchor: Option<&str>, palette: &Palette) -> Option
             .child(rule("start"))
             .child(
                 text(label)
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(palette.muted)
                     .group_color(palette.foreground),
             )
@@ -2679,7 +2944,7 @@ fn history_control(app: &App, anchor: Option<&str>, palette: &Palette) -> Option
             text(error)
                 .key("timeline/history/error")
                 .role("status")
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.muted)
                 .align(Align::Center)
                 .wrap_anywhere()
@@ -3102,6 +3367,139 @@ mod tests {
             .presented(key)
             .unwrap_or_else(|| panic!("{key} is on screen"));
         (x + w / 2.0, y + h / 2.0)
+    }
+
+    fn page_reference() -> serde_json::Value {
+        serde_json::json!({
+            "attachmentId": "thread-1-att-9",
+            "title": "  Weekly chart ",
+            "height": 2400.4,
+            "heights": [[728, 420], [320, 610.6]],
+        })
+    }
+
+    #[test]
+    fn html_render_items_come_from_structured_or_direct_output_of_html_render_only() {
+        let structured = serde_json::json!({
+            "content": [{ "type": "text", "text": "Rendered." }],
+            "structuredContent": { "htmlRender": page_reference() },
+        });
+        let page = html_render_item("mcp__t3-code__html_render", &structured).expect("a page");
+        assert_eq!(
+            page,
+            HtmlRenderItem {
+                attachment_id: "thread-1-att-9".into(),
+                title: "Weekly chart".into(),
+                height: 2000.0,
+                heights: vec![(320, 611.0), (728, 420.0)],
+            },
+            "trimmed, held to 80–2000 and sorted narrowest first"
+        );
+        let direct = serde_json::json!({ "htmlRender": page_reference() });
+        assert_eq!(html_render_item("html_render", &direct), Some(page.clone()));
+        assert_eq!(
+            html_render_item("t3-code.html_render", &direct.to_string().into()),
+            Some(page.clone()),
+            "a JSON string output, under a dotted server alias"
+        );
+        let in_text = serde_json::json!({
+            "content": [{ "type": "text", "text": direct.to_string() }],
+        });
+        assert_eq!(
+            html_render_item("html_render", &in_text),
+            Some(page.clone())
+        );
+
+        for other in [
+            "html_preview",
+            "mcp__github__html_render",
+            "Read",
+            "t3-codex.html_render",
+        ] {
+            assert_eq!(html_render_item(other, &structured), None, "{other}");
+        }
+        let failed = serde_json::json!({ "isError": true, "htmlRender": page_reference() });
+        assert_eq!(
+            html_render_item("html_render", &failed),
+            None,
+            "a failed call"
+        );
+        let blank =
+            serde_json::json!({ "htmlRender": { "attachmentId": "", "title": "x", "height": 90 } });
+        assert_eq!(
+            html_render_item("html_render", &blank),
+            None,
+            "no attachment"
+        );
+        let untitled = serde_json::json!({ "htmlRender": { "attachmentId": "a", "title": " ", "height": 10 } });
+        assert_eq!(
+            html_render_item("html_render", &untitled).map(|page| (page.title, page.height)),
+            Some(("HTML".into(), 80.0))
+        );
+
+        assert_eq!(page.frame_height(320.0), 611.0);
+        assert_eq!(page.frame_height(500.0), 611.0, "the taller neighbour");
+        assert_eq!(
+            page.frame_height(1000.0),
+            420.0,
+            "past the widest measurement"
+        );
+        let lone = HtmlRenderItem {
+            heights: Vec::new(),
+            ..page
+        };
+        assert_eq!(lone.frame_height(320.0), 2000.0, "the agent's height alone");
+    }
+
+    #[test]
+    fn a_rendered_page_takes_its_tool_row_s_place_and_stays_out_of_the_fold() {
+        fn page_card(id: &str) -> ToolCard {
+            let output =
+                serde_json::json!({ "structuredContent": { "htmlRender": page_reference() } });
+            ToolCard {
+                kind: ToolKind::Tool,
+                label: "Rendered an HTML page".into(),
+                icon: WorkIcon::T3Code,
+                ..tool(id, ToolState::Done, &[&output.to_string()])
+            }
+        }
+        fn entries() -> Vec<TimelineEntry> {
+            let mut entries = turn();
+            entries.insert(3, TimelineEntry::Tool(page_card("page")));
+            entries
+        }
+        assert!(card_html_render(&page_card("page")).is_some());
+        let running = ToolCard {
+            state: ToolState::Running,
+            ..page_card("page")
+        };
+        assert!(
+            card_html_render(&running).is_none(),
+            "not until it finishes"
+        );
+        let other_tool = ToolCard {
+            icon: WorkIcon::Wrench,
+            ..page_card("page")
+        };
+        assert!(
+            card_html_render(&other_tool).is_none(),
+            "only T3's own tools"
+        );
+        assert_eq!(turn_folds(&entries())[3], None, "the page stays in sight");
+
+        let runtime = runtime_of(|app, _| timeline_of(app, &entries()));
+        assert!(
+            runtime.presented("tool/page").is_none(),
+            "no work row for it"
+        );
+        let ([_, _, width, height], _) = runtime
+            .presented("html-render/thread-1-att-9")
+            .expect("the page's frame");
+        assert!(
+            width > 300.0 && (height - 420.0).abs() < 0.5,
+            "as tall as the page measured at the 728-point column: {width}×{height}"
+        );
+        assert!(texts(&runtime).iter().any(|text| text == "Weekly chart"));
     }
 
     #[test]

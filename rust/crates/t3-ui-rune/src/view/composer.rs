@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use rune::{
-    Color, Cursor, El, Key, KeyEvent, PillStyle, Pixels, SurfaceFit, Tx, col, el, row, text,
+    Color, Cursor, El, Key, KeyEvent, PillStyle, Pixels, SurfaceFit, TextStyle, Tx, col, el, row,
+    text,
 };
-use rune_kit::{Kit, TextArea};
+use rune_kit::{Kit, TextArea, TextAreaMetrics};
 use t3_client_runtime::commands::{DispatchMode, RuntimeMode};
 
 use crate::app::{App, Overlay, StopPhase};
@@ -190,7 +191,7 @@ fn mode_chip(app: &App, palette: &Palette) -> Option<El> {
         .child(glyph(model_picker::mode_icon(mode), 16.0, ink).group_color(palette.foreground))
         .child(
             text(mode.label())
-                .font(type_::BODY_MEDIUM)
+                .font(palette.ui(type_::BODY_MEDIUM))
                 .color(ink)
                 .group_color(palette.foreground),
         );
@@ -305,9 +306,24 @@ fn is_reply_chip(id: &str) -> bool {
     id.starts_with("response")
 }
 
+/// The prompt's type (`ComposerPromptEditor`): `--font-size-prompt` (`text-sm`) at
+/// `leading-relaxed` in `--font-composer`, where Rune Kit's field would set 13 on a 17.5 line.
+const PROMPT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
+
+/// `kit` with its text area set in the prompt's type.
+fn prompt_kit(kit: &Kit, palette: &Palette) -> Kit {
+    let mut kit = kit.clone();
+    kit.metrics.text_area = Some(TextAreaMetrics {
+        style: palette.composer(PROMPT),
+        ..TextAreaMetrics::kit(&kit)
+    });
+    kit
+}
+
 /// The composer card.
 /// `lane` is the chat column's end inset ([`chat_column`]).
 pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
+    let kit = &prompt_kit(kit, palette);
     let chip_ink = crate::view::links::image_ink(palette);
     let reply_ink = palette.muted;
     let thumbnails = chip_thumbnails(app);

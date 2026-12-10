@@ -3,13 +3,16 @@
 //! server publishes (`apps/web/src/themePalette.ts`), in both appearances, and the device's
 //! contrast and type-size tuning on top.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use rune::color::{srgb_decode, srgb_encode};
-use rune::tok::TextStyle;
+use rune::tok::{Family, TextStyle};
 use rune::{Color, Shadow, oklch};
 use rune_kit::{Kit, PaletteSeed};
 use serde_json::Value;
+use t3_client_runtime::settings::FontFamilyPreferences;
 use t3_client_runtime::view_model::ProjectColor;
 
 /// An sRGB `0xRRGGBB` colour.
@@ -974,6 +977,8 @@ pub struct AppearanceTuning {
     pub terminal_font_scale: f32,
     /// `chatWidth`'s cap on the chat column ([`chat_max_width_pt`]).
     pub chat_max_width_pt: f32,
+    /// The server settings' `fontFamily*` overrides ([`AppearanceTuning::with_font_families`]).
+    pub font_families: FontFamilies,
 }
 
 impl Default for AppearanceTuning {
@@ -984,8 +989,82 @@ impl Default for AppearanceTuning {
             code_font_scale: 1.0,
             terminal_font_scale: 1.0,
             chat_max_width_pt: metrics::CHAT_MAX_WIDTH,
+            font_families: FontFamilies::default(),
         }
     }
+}
+
+/// The type families `applyAppearanceFontVariables` sets (`--font-sans`, `--font-mono`,
+/// `--font-composer`, the terminal's), as Rune families: the app's sans and mono slots until a
+/// setting names a CSS family list, which then leads the slot it replaces.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FontFamilies {
+    /// `--font-sans`: interface type.
+    pub sans: Family,
+    /// `--font-mono`: code, and every `font-mono` label.
+    pub code: Family,
+    /// `--font-composer`: the prompt, which follows `sans` unless set.
+    pub composer: Family,
+    /// The terminal's.
+    pub terminal: Family,
+}
+
+impl Default for FontFamilies {
+    fn default() -> Self {
+        Self {
+            sans: Family::Sans,
+            code: Family::Mono,
+            composer: Family::Sans,
+            terminal: Family::Mono,
+        }
+    }
+}
+
+impl FontFamilies {
+    /// The families `preferences` name (already sanitized by `read_font_families`); an empty
+    /// one keeps its slot. A code or terminal list ends in `ui-monospace`, so a missing face
+    /// falls back to the system's monospaced font rather than to sans.
+    #[must_use]
+    pub fn from_preferences(preferences: &FontFamilyPreferences) -> Self {
+        let named = |list: &str, fallback: &str, slot: Family| {
+            let list = list.trim();
+            if list.is_empty() {
+                slot
+            } else {
+                Family::Named(interned_family(&format!("{list}{fallback}")))
+            }
+        };
+        let sans = named(&preferences.sans, "", Family::Sans);
+        Self {
+            sans,
+            code: named(&preferences.code, ", ui-monospace", Family::Mono),
+            composer: named(&preferences.composer, "", sans),
+            terminal: named(&preferences.terminal, ", ui-monospace", Family::Mono),
+        }
+    }
+
+    /// `family` as the device draws it: the sans slot as `sans` and the mono slot as `code`.
+    #[must_use]
+    pub fn resolve(&self, family: Family) -> Family {
+        match family {
+            Family::Sans => self.sans,
+            Family::Mono => self.code,
+            other => other,
+        }
+    }
+}
+
+/// `list` with a `'static` lifetime, as [`Family::Named`] holds it. Each distinct list leaks
+/// once; a device only ever names a handful (each at most `MAX_FONT_FAMILY_BYTES`).
+fn interned_family(list: &str) -> &'static str {
+    static LISTS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut lists = LISTS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = lists.get(list) {
+        return known;
+    }
+    let leaked: &'static str = Box::leak(list.to_owned().into_boxed_str());
+    lists.insert(leaked);
+    leaked
 }
 
 /// The chat column's widest for a `chatWidth` setting (`index.css`'s `data-chat-width`):
@@ -1029,6 +1108,15 @@ impl AppearanceTuning {
             code_font_scale: held(code, (10.0, 18.0), 13.0) / 13.0,
             terminal_font_scale: held(terminal, (8.0, 20.0), 12.0) / 12.0,
             ..Self::default()
+        }
+    }
+
+    /// This tuning drawing the families the server settings name (`read_font_families`).
+    #[must_use]
+    pub fn with_font_families(self, preferences: &FontFamilyPreferences) -> Self {
+        Self {
+            font_families: FontFamilies::from_preferences(preferences),
+            ..self
         }
     }
 }
@@ -1164,8 +1252,9 @@ pub struct Palette {
     pub scrim: Color,
     /// The 16 standard terminal colours (`ThreadTerminalDrawer.tsx`'s `TERMINAL_PALETTES`).
     pub ansi: [(u8, u8, u8); 16],
-    /// The device's type sizes and chat width; [`Palette::ui`] applies the interface size. Its
-    /// contrast is applied by [`Palette::with_contrast`], not by setting this.
+    /// The device's type sizes, families and chat width; [`Palette::ui`], [`Palette::code`] and
+    /// [`Palette::composer`] apply them. Its contrast is applied by [`Palette::with_contrast`],
+    /// not by setting this.
     pub tuning: AppearanceTuning,
 }
 
@@ -1271,10 +1360,25 @@ impl Palette {
         }
     }
 
-    /// Interface type (`style`) at the device's interface font size.
+    /// Interface type (`style`) at the device's interface font size, as `rem` type follows
+    /// `fontSizeInterface`, in its sans (or, for a mono style, code) family.
     #[must_use]
     pub fn ui(&self, style: TextStyle) -> TextStyle {
+        let families = &self.tuning.font_families;
+        scaled_text_style(style, self.tuning.ui_font_scale).family(families.resolve(style.family))
+    }
+
+    /// Code (`style`) at the device's code font size (`--font-size-code`) in its code family.
+    #[must_use]
+    pub fn code(&self, style: TextStyle) -> TextStyle {
+        scaled_text_style(style, self.tuning.code_font_scale).family(self.tuning.font_families.code)
+    }
+
+    /// The prompt (`style`): interface size, in the composer family (`--font-composer`).
+    #[must_use]
+    pub fn composer(&self, style: TextStyle) -> TextStyle {
         scaled_text_style(style, self.tuning.ui_font_scale)
+            .family(self.tuning.font_families.composer)
     }
 
     /// This palette at a contrast `boost` ([`AppearanceTuning::contrast_boost`], held to
@@ -2072,6 +2176,71 @@ mod tests {
             palette.ui(super::type_::SMALL).size,
             15.0,
             "20 px over 16 px"
+        );
+    }
+
+    #[test]
+    fn font_families_and_sizes_follow_the_settings_like_the_web_s_font_variables() {
+        use rune::tok::Family;
+        use t3_client_runtime::settings::FontFamilyPreferences;
+
+        use super::{Palette, type_};
+
+        let stock = Palette::light();
+        assert_eq!(
+            stock.ui(type_::BODY),
+            type_::BODY,
+            "stock type is unchanged"
+        );
+        assert_eq!(stock.ui(type_::MONO), type_::MONO);
+        assert_eq!(stock.code(type_::MONO), type_::MONO);
+        assert_eq!(stock.composer(type_::BODY), type_::BODY);
+
+        let mut palette = Palette::dark();
+        palette.tuning = AppearanceTuning::from_settings(100.0, 18.0, 15.0, 12.0)
+            .with_font_families(&FontFamilyPreferences {
+                sans: "Inter, system-ui".into(),
+                code: "JetBrains Mono".into(),
+                composer: String::new(),
+                terminal: String::new(),
+            });
+        let body = palette.ui(type_::BODY);
+        assert_eq!(
+            (body.size, body.line_height),
+            (15.75, 23.625),
+            "18 px over 16 px"
+        );
+        assert_eq!(body.weight, type_::BODY.weight);
+        assert_eq!(body.family, Family::Named("Inter, system-ui"));
+        assert_eq!(
+            palette.ui(type_::MONO).family,
+            Family::Named("JetBrains Mono, ui-monospace"),
+            "a font-mono label takes the code family, falling back to monospace"
+        );
+        let code = palette.code(type_::MONO);
+        assert_eq!(
+            (code.size, code.line_height),
+            (12.0 * (15.0 / 13.0), 18.0 * (15.0 / 13.0))
+        );
+        assert_eq!(
+            palette.composer(type_::BODY).family,
+            Family::Named("Inter, system-ui"),
+            "the prompt follows sans until it names its own"
+        );
+        assert_eq!(palette.tuning.font_families.terminal, Family::Mono);
+        let again = AppearanceTuning::default().with_font_families(&FontFamilyPreferences {
+            sans: "Inter, system-ui".into(),
+            ..FontFamilyPreferences::default()
+        });
+        let (Family::Named(first), Family::Named(second)) =
+            (palette.tuning.font_families.sans, again.font_families.sans)
+        else {
+            panic!("both name Inter");
+        };
+        assert!(std::ptr::eq(first, second), "one list interns once");
+        assert_eq!(
+            AppearanceTuning::default().with_font_families(&FontFamilyPreferences::default()),
+            AppearanceTuning::default()
         );
     }
 

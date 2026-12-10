@@ -164,7 +164,7 @@ fn toggle(
 /// A breadcrumb's `/` (`WorkspaceBreadcrumbSeparator`, in `--icon-muted`).
 fn separator(palette: &Palette) -> El {
     text("/")
-        .font(type_::BODY_MEDIUM)
+        .font(palette.ui(type_::BODY_MEDIUM))
         .color(palette.muted.alpha(0.55))
 }
 
@@ -231,7 +231,7 @@ fn panel_header(
                     .child(monogram(&conversation.badge, palette))
                     .child(
                         text(conversation.project_title.clone())
-                            .font(type_::BODY_MEDIUM)
+                            .font(palette.ui(type_::BODY_MEDIUM))
                             .color(palette.muted)
                             .truncate()
                             .shrink(),
@@ -241,7 +241,7 @@ fn panel_header(
     }
     crumbs = crumbs.child(
         text(panel.title())
-            .font(type_::BODY_MEDIUM)
+            .font(palette.ui(type_::BODY_MEDIUM))
             .color(palette.foreground)
             .truncate()
             .shrink(),
@@ -286,7 +286,7 @@ fn project_crumb(conversation: &ConversationModel, palette: &Palette) -> El {
             .child(monogram(&conversation.badge, palette))
             .child(
                 text(conversation.project_title.clone())
-                    .font(type_::BODY_MEDIUM)
+                    .font(palette.ui(type_::BODY_MEDIUM))
                     .color(palette.muted)
                     .group_color(palette.foreground)
                     .truncate()
@@ -305,7 +305,7 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool, titlebar_inset: f
             .child(separator(palette))
             .child(
                 text(conversation.title.clone())
-                    .font(type_::BODY_MEDIUM)
+                    .font(palette.ui(type_::BODY_MEDIUM))
                     .color(palette.foreground)
                     .truncate()
                     .shrink(),
@@ -314,7 +314,7 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool, titlebar_inset: f
         // `NoActiveThreadState`'s Electron titlebar label.
         crumbs = crumbs.child(
             text("No active thread")
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.muted.alpha(0.5)),
         );
     }
@@ -522,9 +522,6 @@ fn timeline_view(
             None => placeholder("Loading conversation…", palette),
         };
     }
-    if conversation.entries.is_empty() {
-        return placeholder("Send a message to start this thread.", palette);
-    }
     let entries = col()
         .key(minimap::CONTENT)
         .w_full()
@@ -557,14 +554,16 @@ fn timeline_view(
         frame = frame.child(rail);
     }
     if app.timeline_ui.shows_scroll_to_end() {
-        frame = frame.child(scroll_to_end(palette));
+        frame = frame.child(scroll_to_end(app, palette, lane));
     }
     frame
 }
 
 /// `ScrollToEndButton`: the glass `xs` pill floating over the timeline's foot while it sits
-/// above its end, rising into place as it fades in; a press glides back to the end.
-fn scroll_to_end(palette: &Palette) -> El {
+/// above its end, rising into place as it fades in; a press glides back to the end. It centres
+/// over the chat column ([`chat_column`] with end inset `lane`), not the canvas, so it stays
+/// over the composer while the details card pushes the column left.
+fn scroll_to_end(app: &App, palette: &Palette, lane: f32) -> El {
     const ENTER: Curve = Curve::tween(0.18, Easing::EASE_OUT);
     const EXIT: Curve = Curve::tween(0.12, Easing::EASE_IN);
     let pill = pointer(
@@ -592,13 +591,20 @@ fn scroll_to_end(palette: &Palette) -> El {
             .child(glyph(&icons::CHEVRON_DOWN, 14.0, palette.muted).group_color(palette.foreground))
             .child(
                 text("Scroll to end")
-                    .font(type_::SMALL_MEDIUM)
+                    .font(palette.ui(type_::SMALL_MEDIUM))
                     .color(palette.foreground),
             ),
     );
+    let (canvas, max_chat) = (app.canvas.get().0, palette.tuning.chat_max_width_pt);
     row()
         .key("timeline/scroll-to-end/lane")
-        .pin(Some(0.0), None, Some(0.0), Some(10.0))
+        .pin(
+            Some(lane_gutter(canvas, max_chat, lane)),
+            None,
+            None,
+            Some(10.0),
+        )
+        .w(lane_width(canvas, max_chat, lane))
         .justify_center()
         .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
         .transition_motion(ENTER, EXIT)
@@ -613,7 +619,7 @@ fn placeholder(message: &str, palette: &Palette) -> El {
         .center()
         .child(
             text(message.to_owned())
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.muted),
         )
 }
@@ -646,6 +652,87 @@ fn load_failed(thread_id: &str, error: &str, palette: &Palette) -> El {
 /// `EmptyTitle`: `text-xl font-semibold`.
 const EMPTY_TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
 
+/// The draft hero's heading: `text-3xl font-normal tracking-tight`.
+const HERO: TextStyle = TextStyle::new(30.0, 400.0).lh(36.0).tracking(-0.75);
+
+/// The least room above the composer the hero keeps: two heading lines and their gap, over the
+/// `pb-4` that parts it from the composer.
+const HERO_ROOM: f32 = 2.0 * 36.0 + 8.0 + 16.0;
+
+/// How far the composer's top sits from a draft canvas's top, `height` points tall: 5rem above
+/// the middle (`before:basis-[max(0px,calc(50%-5rem))]`), or 12rem above the foot on a short
+/// canvas (`max-height: 34rem`), always leaving the hero its room.
+fn draft_composer_top(height: f32) -> f32 {
+    let top = if height <= 544.0 {
+        height - 192.0
+    } else {
+        height / 2.0 - 80.0
+    };
+    top.max(HERO_ROOM)
+}
+
+/// `DraftHeroProjectHeading`: a thread with nothing in it yet asks "What should we build in
+/// <project>?" just above its composer, the project's name in medium weight; the name moves to
+/// its own line when the column is too narrow for one. Without a project it asks what to work on.
+fn draft_hero(conversation: &ConversationModel, palette: &Palette, lane: f32, top: f32) -> El {
+    let style = palette.ui(HERO);
+    let project = conversation.project_title.trim();
+    let heading = if project.is_empty() {
+        row().child(
+            text("What should we work on?")
+                .font(style)
+                .color(palette.foreground),
+        )
+    } else {
+        row()
+            .gap(8.0)
+            .flex_wrap()
+            .child(
+                text("What should we build in")
+                    .font(style)
+                    .color(palette.foreground),
+            )
+            .child(
+                row()
+                    .min_w(0.0)
+                    .child(
+                        text(project.to_owned())
+                            .key("timeline/draft/project")
+                            .font(TextStyle {
+                                weight: 500.0,
+                                ..style
+                            })
+                            .color(palette.foreground)
+                            .truncate()
+                            .shrink(),
+                    )
+                    .child(text("?").font(style).color(palette.foreground)),
+            )
+    };
+    let label = if project.is_empty() {
+        "What should we work on?".to_owned()
+    } else {
+        format!("What should we build in {project}?")
+    };
+    col()
+        .key("timeline/draft")
+        .w_full()
+        .h(top)
+        .justify_end()
+        .pb(16.0)
+        .child(chat_column(
+            heading
+                .key("timeline/draft/heading")
+                .role("heading")
+                .label(label)
+                .w_full()
+                .justify_center()
+                .center_y(),
+            palette,
+            lane,
+        ))
+}
+
 /// `NoActiveThreadState`: a centred title and one line of guidance.
 fn no_thread(app: &App, palette: &Palette) -> El {
     if app.ui.selected_thread.is_some() {
@@ -660,12 +747,12 @@ fn no_thread(app: &App, palette: &Palette) -> El {
         .items_center()
         .child(
             text("Pick a thread to continue")
-                .font(EMPTY_TITLE)
+                .font(palette.ui(EMPTY_TITLE))
                 .color(palette.foreground),
         )
         .child(
             text("Select an existing thread or create a new one to get started.")
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.muted)
                 .wrap(),
         );
@@ -697,13 +784,13 @@ fn strip_action(key: &str, label: &str, primary: bool, palette: &Palette) -> El 
             .hover_fill(palette.foreground.alpha(0.14))
             .child(
                 text(label.to_owned())
-                    .font(type_::SMALL_MEDIUM)
+                    .font(palette.ui(type_::SMALL_MEDIUM))
                     .color(palette.foreground),
             )
     } else {
         action.hover_fill(palette.accent).child(
             text(label.to_owned())
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(palette.muted)
                 .group_color(palette.foreground),
         )
@@ -758,12 +845,12 @@ fn connection_banner(
         .child(glyph(glyph_icon, 14.0, ink))
         .child(
             text(title)
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(palette.foreground),
         );
     strip = strip.child(match detail {
         Some(reason) => text(reason)
-            .font(type_::SMALL)
+            .font(palette.ui(type_::SMALL))
             .color(palette.muted)
             .truncate()
             .shrink()
@@ -853,10 +940,21 @@ fn chat_workspace(
     });
     app.lane_width
         .set(lane_width(width, palette.tuning.chat_max_width_pt, lane));
-    let body = app.vm.conversation.as_ref().map_or_else(
-        || no_thread(app, palette),
-        |conversation| timeline_view(app, conversation, &kit, palette, lane),
-    );
+    let draft = app
+        .vm
+        .conversation
+        .as_ref()
+        .filter(|conversation| conversation.loaded && conversation.entries.is_empty());
+    let body = match (draft, app.vm.conversation.as_ref()) {
+        (Some(conversation), _) => draft_hero(
+            conversation,
+            palette,
+            lane,
+            draft_composer_top(app.canvas.get().1),
+        ),
+        (None, Some(conversation)) => timeline_view(app, conversation, &kit, palette, lane),
+        (None, None) => no_thread(app, palette),
+    };
     let mut column = col()
         .key("workspace")
         .role("main")
@@ -874,6 +972,9 @@ fn chat_workspace(
         .min_h(0.0)
         .child(body)
         .child(composer::composer(app, &kit, palette, lane));
+    if draft.is_some() {
+        canvas = canvas.child(el().grow(1.0));
+    }
     if let Some((model, placement)) = card {
         canvas = canvas.child(inspector::inline(app, model, palette, placement));
     }
@@ -1202,6 +1303,100 @@ mod tests {
         settle(&mut runtime);
         assert!(!runtime.state.timeline_ui.scrolled_up(), "back at the end");
         assert!(runtime.presented("timeline/scroll-to-end").is_none());
+    }
+
+    #[test]
+    fn an_empty_thread_asks_what_to_build_in_its_project_just_above_the_composer() {
+        let mut app = App::default();
+        app.vm.conversation = Some(conversation(0));
+        let runtime = shell(app, (1440.0, 900.0));
+        assert!(!shows(&runtime, "Send a message to start this thread."));
+        let text_rect = |wanted: &str, below: f32| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| {
+                    element.opacity > 0.01
+                        && element.text.as_deref() == Some(wanted)
+                        && element.rect[1] >= below
+                })
+                .unwrap_or_else(|| panic!("{wanted} is drawn"))
+                .rect
+        };
+        let lead = text_rect("What should we build in", 0.0);
+        let (project, mark) = (
+            rect(&runtime, "timeline/draft/project"),
+            text_rect("?", lead[1]),
+        );
+        assert!(
+            close(lead[1], project[1]) && project[0] > lead[0] + lead[2],
+            "one line on a wide column: {lead:?} {project:?}"
+        );
+        let (composer, canvas) = (rect(&runtime, "composer"), rect(&runtime, super::CANVAS));
+        assert!(
+            close(composer[1], canvas[1] + canvas[3] / 2.0 - 80.0),
+            "the composer's top sits 5rem above the canvas's middle: {composer:?} {canvas:?}"
+        );
+        assert!(
+            close(composer[1] - (lead[1] + lead[3]), 16.0),
+            "the heading sits just over it: {lead:?} {composer:?}"
+        );
+        assert!(
+            ((lead[0] + mark[0] + mark[2]) / 2.0 - (composer[0] + composer[2] / 2.0)).abs() <= 1.0,
+            "centred over the composer: {lead:?} {mark:?} {composer:?}"
+        );
+        assert_eq!(
+            super::draft_composer_top(500.0),
+            308.0,
+            "a short canvas keeps it low"
+        );
+        assert_eq!(super::draft_composer_top(150.0), super::HERO_ROOM);
+    }
+
+    #[test]
+    fn scroll_to_end_centres_over_the_chat_column_wherever_the_column_sits() {
+        let centre = |rect: [f32; 4]| rect[0] + rect[2] / 2.0;
+        let pill_over_column = |runtime: &mut Runtime<App>, case: &str| {
+            let [x, y, w, h] = rect(runtime, "timeline");
+            runtime.wheel(x + w / 4.0, y + h / 2.0, 600.0);
+            settle(runtime);
+            assert!(
+                runtime.state.timeline_ui.scrolled_up(),
+                "{case}: scrolled up"
+            );
+            let (pill, composer) = (
+                rect(runtime, "timeline/scroll-to-end"),
+                rect(runtime, "composer"),
+            );
+            assert!(
+                (centre(pill) - centre(composer)).abs() <= 1.0,
+                "{case}: the pill centres over the composer's column: {pill:?} {composer:?}"
+            );
+            (centre(pill), centre([x, y, w, h]))
+        };
+
+        let mut runtime = shell(with_card(false), (1440.0, 900.0));
+        let (pill, timeline) = pill_over_column(&mut runtime, "details open");
+        assert!(
+            timeline - pill > 50.0,
+            "the details card shifts the column, and the pill with it: {pill} vs {timeline}"
+        );
+
+        runtime.update(|app, _| app.ui.inspector_open = false);
+        settle(&mut runtime);
+        let (pill, timeline) = pill_over_column(&mut runtime, "details closed");
+        assert!(
+            (pill - timeline).abs() <= 1.0,
+            "a centred column: {pill} vs {timeline}"
+        );
+
+        runtime.update(|app, _| app.right_panel.open = true);
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("workspace/split").is_some(),
+            "the split pane"
+        );
+        pill_over_column(&mut runtime, "split pane");
     }
 
     /// A window over `app` whose commands land in the returned receiver.

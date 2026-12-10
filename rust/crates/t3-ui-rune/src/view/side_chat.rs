@@ -41,7 +41,7 @@ pub fn unavailable_reason(app: &App) -> Option<&'static str> {
             == Some(true)
     });
     if !capable {
-        return Some("Update this environment's T3 Code server to ask side questions.");
+        return Some("Update this environment's server to ask side questions.");
     }
     let thread_id = app.vm.conversation.as_ref()?.thread_id.clone();
     let nested = app.store.read(|state| {

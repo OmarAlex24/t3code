@@ -108,7 +108,7 @@ fn split_rule(palette: &Palette) -> Color {
 
 fn row_label(words: &str, palette: &Palette) -> El {
     text(words.to_owned())
-        .font(ROW)
+        .font(palette.ui(ROW))
         .color(palette.foreground.alpha(0.8))
         .truncate()
         .grow(1.0)
@@ -370,7 +370,7 @@ fn changes(model: &InspectorModel, palette: &Palette) -> El {
     let totals = &model.changes;
     let count = |words: String, n: u64, ink: Color| {
         text(words)
-            .font(COUNTS)
+            .font(palette.ui(COUNTS))
             .color(if n > 0 { ink } else { palette.muted })
     };
     button_row("thread-details/changes", "Changes", palette)
@@ -384,12 +384,12 @@ fn changes(model: &InspectorModel, palette: &Palette) -> El {
                 .center_y()
                 .child(
                     text("Changes")
-                        .font(ROW)
+                        .font(palette.ui(ROW))
                         .color(palette.foreground.alpha(0.8)),
                 )
                 .child(
                     text(totals.base_label())
-                        .font(TextStyle::new(13.0, 400.0).lh(18.0))
+                        .font(palette.ui(TextStyle::new(13.0, 400.0).lh(18.0)))
                         .color(palette.muted)
                         .truncate()
                         .shrink()
@@ -516,7 +516,7 @@ fn pull_request_row(line: &PullRequestLine, palette: &Palette) -> El {
         .child(
             open.h_fit().min_h(32.0).py(7.0).child(
                 text(line.title.clone())
-                    .font(ROW)
+                    .font(palette.ui(ROW))
                     .color(palette.foreground.alpha(0.8))
                     .wrap()
                     .max_lines(2)
@@ -535,7 +535,7 @@ fn pull_request_row(line: &PullRequestLine, palette: &Palette) -> El {
                 .center_y()
                 .child(
                     text(format!("#{}", line.number))
-                        .font(type_::SMALL)
+                        .font(palette.ui(type_::SMALL))
                         .color(palette.muted)
                         .font_features([(*b"tnum", 1)]),
                 )
@@ -587,7 +587,7 @@ fn pull_request_rows(app: &App, model: &InspectorModel, palette: &Palette) -> Ve
             ))
             .child(
                 text(words)
-                    .font(ROW)
+                    .font(palette.ui(ROW))
                     .color(palette.muted)
                     .truncate()
                     .grow(1.0)
@@ -707,7 +707,7 @@ pub(crate) fn agent_row(app: &App, agent: &InspectorAgent, palette: &Palette) ->
         .child(relationship_icon(app, agent, state, palette))
         .child(
             text(agent.title.clone())
-                .font(TextStyle::new(14.0, 500.0).lh(16.0))
+                .font(palette.ui(TextStyle::new(14.0, 500.0).lh(16.0)))
                 .color(palette.foreground.alpha(0.85))
                 .truncate()
                 .grow(1.0)
@@ -716,7 +716,7 @@ pub(crate) fn agent_row(app: &App, agent: &InspectorAgent, palette: &Palette) ->
         .child(
             text(trailing)
                 .key(format!("{key}/meta"))
-                .font(TextStyle::new(11.0, 400.0).lh(16.0))
+                .font(palette.ui(TextStyle::new(11.0, 400.0).lh(16.0)))
                 .color(if failed { palette.error } else { palette.muted })
                 .font_features([(*b"tnum", 1)])
                 .truncate()
@@ -742,7 +742,7 @@ fn lineage_heading(running: usize, palette: &Palette) -> El {
         .center_y()
         .child(
             text(title)
-                .font(HEADING)
+                .font(palette.ui(HEADING))
                 .color(palette.muted)
                 .truncate()
                 .grow(1.0)
@@ -804,14 +804,14 @@ fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El
             toggle = toggle.child(
                 text(format!("{failed} failed"))
                     .key("thread-details/lineage-failed")
-                    .font(SECTION_STATUS)
+                    .font(palette.ui(SECTION_STATUS))
                     .color(palette.error),
             );
         }
         if !open {
             toggle = toggle.child(
                 text(previous.len().to_string())
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(palette.muted),
             );
         }
@@ -948,7 +948,7 @@ fn menu_item(key: &str, glyph_el: Option<El>, words: &str, palette: &Palette) ->
     }
     item.child(
         text(words.to_owned())
-            .font(type_::BODY)
+            .font(palette.ui(type_::BODY))
             .color(palette.foreground)
             .truncate()
             .grow(1.0)

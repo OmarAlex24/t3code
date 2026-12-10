@@ -1014,9 +1014,8 @@ impl PullRequestsPanel {
             }
             Fetched::Ready(_) => {}
             Fetched::Unsupported => {
-                self.detail_error = Some(
-                    "Update this environment's T3 Code server to read pull requests here.".into(),
-                );
+                self.detail_error =
+                    Some("Update this environment's server to read pull requests here.".into());
             }
             Fetched::Failed(error) => self.detail_error = Some(error),
         }
@@ -1033,7 +1032,7 @@ impl PullRequestsPanel {
             }
             Fetched::Unsupported => {
                 self.comment_error =
-                    Some("Update this environment's T3 Code server to comment here.".into());
+                    Some("Update this environment's server to comment here.".into());
                 false
             }
             Fetched::Failed(error) => {
@@ -1625,7 +1624,7 @@ fn placeholder<S: 'static>(
             "prs/unsupported",
             &icons::GIT_PULL_REQUEST,
             "Pull requests unavailable",
-            "Update your T3 Code server to browse pull requests.",
+            "Update your server to browse pull requests.",
             None,
             palette,
         )

@@ -37,7 +37,7 @@ const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 /// The code's type.
 const CODE: TextStyle = type_::MONO;
 /// Why a read failed on a server without the method.
-const UNSUPPORTED: &str = "Update this environment's T3 Code server to browse files.";
+const UNSUPPORTED: &str = "Update this environment's server to browse files.";
 
 /// A file's code colours, line by line.
 pub type LineSpans = Arc<Vec<Vec<Span>>>;

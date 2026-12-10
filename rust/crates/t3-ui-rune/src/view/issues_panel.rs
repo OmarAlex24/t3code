@@ -192,9 +192,8 @@ impl IssuesPanel {
                 true
             }
             Fetched::Unsupported => {
-                self.state_error = Some(
-                    "Update this environment's T3 Code server to change issue states here.".into(),
-                );
+                self.state_error =
+                    Some("Update this environment's server to change issue states here.".into());
                 false
             }
             Fetched::Failed(error) => {
@@ -251,7 +250,7 @@ impl IssuesPanel {
             Fetched::Ready(_) => {}
             Fetched::Unsupported => {
                 self.detail_error =
-                    Some("Update this environment's T3 Code server to read issues here.".into());
+                    Some("Update this environment's server to read issues here.".into());
             }
             Fetched::Failed(error) => self.detail_error = Some(error),
         }
@@ -268,7 +267,7 @@ impl IssuesPanel {
             }
             Fetched::Unsupported => {
                 self.comment_error =
-                    Some("Update this environment's T3 Code server to comment here.".into());
+                    Some("Update this environment's server to comment here.".into());
                 false
             }
             Fetched::Failed(error) => {
@@ -1035,7 +1034,7 @@ fn placeholder<S: 'static>(
             "issues/unsupported",
             &icons::CIRCLE_DOT,
             "Issues unavailable",
-            "Update this environment's T3 Code server to browse issues.",
+            "Update this environment's server to browse issues.",
             None,
             palette,
         )

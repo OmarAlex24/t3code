@@ -822,13 +822,21 @@ pub enum FileIcon {
     Rust,
     /// Pierre's document.
     Document,
+    /// A macOS app bundle (`R3.app`): the web shows its native icon over the folder it falls
+    /// back to, here or on another machine.
+    AppBundle,
 }
 
 impl FileIcon {
     /// The icon `path` (no position) takes; `is_dir` says whether it is a folder.
     #[must_use]
     pub fn of(path: &str, is_dir: bool) -> Self {
-        if is_dir || path.ends_with('/') {
+        if std::path::Path::new(path.trim_end_matches('/'))
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+        {
+            Self::AppBundle
+        } else if is_dir || path.ends_with('/') {
             Self::Folder
         } else if std::path::Path::new(path)
             .extension()
@@ -854,7 +862,7 @@ impl FileIcon {
         match self {
             Self::Rust => pierre(PIERRE_RUST, "#d47628", "#ffa359"),
             Self::Document => pierre(PIERRE_DEFAULT, "#84848a", "#adadb1"),
-            Self::Folder => format!(
+            Self::Folder | Self::AppBundle => format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{}</svg>"#,
                 crate::icons::FOLDER
                     .body
@@ -1174,6 +1182,42 @@ mod tests {
         assert_eq!(FileIcon::of("/w/a.rs", false), FileIcon::Rust);
         assert_eq!(FileIcon::of("/w/.t3", true), FileIcon::Folder);
         assert_eq!(FileIcon::of("/w/notes.md", false), FileIcon::Document);
+    }
+
+    #[test]
+    fn file_chips_take_their_entry_s_icon_by_kind_and_extension() {
+        for (path, is_dir, icon) in [
+            (
+                "/w/rust/crates/t3-ui-rune/src/app.rs",
+                false,
+                FileIcon::Rust,
+            ),
+            ("/w/lib/MOD.RS", false, FileIcon::Rust),
+            ("/w/rust/crates", true, FileIcon::Folder),
+            ("/w/remote/dir/", false, FileIcon::Folder),
+            ("/Applications/R3.app", true, FileIcon::AppBundle),
+            ("/Applications/T3 Code.app/", false, FileIcon::AppBundle),
+            ("/w/out/R3.app", false, FileIcon::AppBundle),
+            ("/w/notes.md", false, FileIcon::Document),
+            ("/w/application", false, FileIcon::Document),
+            ("/w/rs", false, FileIcon::Document),
+        ] {
+            assert_eq!(FileIcon::of(path, is_dir), icon, "{path}");
+        }
+        let muted = Color::BLACK;
+        assert_eq!(
+            FileIcon::AppBundle.svg(false, muted),
+            FileIcon::Folder.svg(false, muted),
+            "an app bundle falls back to the folder"
+        );
+        assert!(
+            FileIcon::Rust.svg(true, muted).contains("#ffa359"),
+            "dark ink"
+        );
+        assert!(
+            FileIcon::Rust.svg(false, muted).contains("#d47628"),
+            "light ink"
+        );
     }
 
     fn titled(link: &ThreadLink) -> Option<String> {

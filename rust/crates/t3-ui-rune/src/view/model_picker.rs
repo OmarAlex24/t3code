@@ -747,9 +747,7 @@ fn rail(catalog: &Catalog<'_>, tab: &PickerTab, palette: &Palette) -> El {
             .size(36.0, 36.0)
             .radius(metrics::RADIUS_MD - 2.0)
             .center()
-            .child(crate::provider_icons::provider_mark(
-                provider, 20.0, palette,
-            ));
+            .child(picker_mark(provider, 20.0, palette));
         button = if ready {
             interactive(row_feel(button.hover_fill(palette.wash(0.10)))).on_press(
                 move |app: &mut App| {
@@ -808,7 +806,7 @@ fn model_row(
     let (instance_id, slug) = (provider.instance_id.clone(), model.slug.clone());
     let mut name = row().grow(1.0).min_w(0.0).gap(8.0).center_y().child(
         text(model.name.clone())
-            .font(type_::BODY)
+            .font(palette.ui(type_::BODY))
             .color(palette.foreground)
             .truncate()
             .shrink(),
@@ -819,7 +817,7 @@ fn model_row(
     if let Some(sub) = &model.sub_provider {
         name = name.child(
             text(sub.clone())
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(fade(palette.muted, 0.7))
                 .truncate()
                 .shrink(),
@@ -834,7 +832,7 @@ fn model_row(
                 .border(1.0, fade(palette.info, 0.35))
                 .child(
                     text("NEW")
-                        .font(rune::tok::TextStyle::new(9.0, 700.0).lh(10.0))
+                        .font(palette.ui(rune::tok::TextStyle::new(9.0, 700.0).lh(10.0)))
                         .color(palette.info),
                 ),
         );
@@ -879,9 +877,7 @@ fn model_row(
             .hover_fill(palette.wash(0.09))
             .on_hover(move |app: &mut App| app.model_picker.highlighted = index)
             .on_press(move |app: &mut App| app.pick_model(pick.clone()))
-            .child(crate::provider_icons::provider_mark(
-                provider, 16.0, palette,
-            ))
+            .child(picker_mark(provider, 16.0, palette))
             .child(name)
             .child(star),
     ));
@@ -917,7 +913,7 @@ fn show_more_row(
             .on_press(move |app: &mut App| app.toggle_legacy(&owner))
             .child(
                 text(if expanded { "Show less" } else { "Show more" })
-                    .font(type_::BODY)
+                    .font(palette.ui(type_::BODY))
                     .color(palette.muted)
                     .group_color(palette.foreground),
             ),
@@ -1013,7 +1009,7 @@ fn content(
         list = list.child(
             text(empty)
                 .key("model-picker/empty")
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.muted)
                 .align(Align::Center)
                 .w_full()
@@ -1064,7 +1060,7 @@ fn level_row(
             .on_press(move |app: &mut App| app.set_model_option(&id, value.clone()))
             .child(
                 text(label.to_owned())
-                    .font(type_::BODY)
+                    .font(palette.ui(type_::BODY))
                     .color(palette.foreground)
                     .truncate()
                     .grow(1.0)
@@ -1076,7 +1072,7 @@ fn level_row(
     } else if is_default {
         item = item.child(
             text("Default")
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(fade(palette.muted, 0.7)),
         );
     }
@@ -1090,13 +1086,13 @@ fn option_text(label: &str, value: &str, palette: &Palette) -> El {
         .min_w(0.0)
         .child(
             text(label.to_owned())
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.muted)
                 .truncate(),
         )
         .child(
             text(value.to_owned())
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.foreground)
                 .truncate(),
         )
@@ -1189,13 +1185,13 @@ fn option_menu(
         let (id, value) = (select.id.clone(), Value::String(choice.id.clone()));
         let mut words = col().grow(1.0).min_w(0.0).child(
             text(choice.label.clone())
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.foreground),
         );
         if let Some(description) = &choice.description {
             words = words.child(
                 text(description.clone())
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(palette.muted)
                     .max_lines(2),
             );
@@ -1223,7 +1219,7 @@ fn option_menu(
         if choice.is_default {
             item = item.child(
                 text("Default")
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(fade(palette.muted, 0.7)),
             );
         }
@@ -1256,13 +1252,13 @@ fn column_header(heading: &str, model_label: String, palette: &Palette) -> El {
                 .center_y()
                 .child(
                     text(heading.to_owned())
-                        .font(type_::BODY)
+                        .font(palette.ui(type_::BODY))
                         .color(palette.muted),
                 )
                 .child(el().grow(1.0))
                 .child(
                     text(model_label)
-                        .font(type_::SMALL)
+                        .font(palette.ui(type_::SMALL))
                         .color(palette.muted)
                         .truncate()
                         .shrink(),
@@ -1343,7 +1339,7 @@ fn effort_column(
     let no_levels = || {
         row().h(32.0).px(8.0).center_y().child(
             text("No effort levels")
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.muted),
         )
     };
@@ -1418,7 +1414,7 @@ fn segment(
 }
 
 fn segment_text(label: &str, checked: bool, palette: &Palette) -> El {
-    let label = text(label.to_owned()).font(type_::SMALL);
+    let label = text(label.to_owned()).font(palette.ui(type_::SMALL));
     if checked {
         label.color(palette.foreground)
     } else {
@@ -1630,7 +1626,7 @@ pub fn permissions_section(
         .gap(6.0)
         .child(
             text("Permissions")
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(palette.muted),
         )
         .child(toggle)
@@ -1640,7 +1636,7 @@ pub fn permissions_section(
                 .child(
                     text(shown.label())
                         .key("permissions/shown")
-                        .font(type_::BODY)
+                        .font(palette.ui(type_::BODY))
                         .color(if shown == current {
                             palette.foreground
                         } else {
@@ -1649,7 +1645,7 @@ pub fn permissions_section(
                 )
                 .child(
                     text(shown.description())
-                        .font(type_::SMALL)
+                        .font(palette.ui(type_::SMALL))
                         .color(palette.muted)
                         .min_h(32.0),
                 ),
@@ -1702,7 +1698,7 @@ fn footer(
             .child(glyph(mode_icon(current), 14.0, ink).group_color(palette.foreground))
             .child(
                 text(current.label())
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(ink)
                     .group_color(palette.foreground),
             )
@@ -1820,12 +1816,46 @@ pub fn mode_menu(app: &App, palette: &Palette) -> El {
     motion::cut(menu)
 }
 
+/// The registry agent an `acpRegistry` instance runs, when T3 Code carries its brand: the
+/// stem of its registry icon (`…/antigravity.svg`), else its name.
+fn registry_brand(provider: &ProviderSummary) -> Option<&str> {
+    if provider.driver != "acpRegistry" {
+        return None;
+    }
+    let stem = provider.icon_url.as_deref().and_then(|url| {
+        let file = url.split(['?', '#']).next()?.rsplit('/').next()?;
+        file.strip_suffix(".svg").filter(|stem| !stem.is_empty())
+    });
+    [stem, Some(provider.label())]
+        .into_iter()
+        .flatten()
+        .find(|agent| crate::provider_icons::brand(agent).is_some())
+}
+
+/// A provider's mark in the picker and its trigger (`ProviderInstanceIcon`): a registry agent
+/// T3 Code knows wears its own brand, as its registry icon does on the web, not the generic
+/// registry glyph: in the registry's muted ink, or a multicolour mark (Antigravity's arch) in
+/// its own colours.
+fn picker_mark(provider: &ProviderSummary, size: f32, palette: &Palette) -> El {
+    match registry_brand(provider) {
+        Some(agent) => el()
+            .size(size, size)
+            .center()
+            .child(crate::provider_icons::provider_glyph(
+                agent,
+                size,
+                palette.muted,
+            )),
+        None => crate::provider_icons::provider_mark(provider, size, palette),
+    }
+}
+
 /// The trigger's suffix (`describeComposerEffort`): the effort word, the Fast bolt, the
 /// Ultracode mark and a context window, muted until the trigger is hovered or open.
 fn suffix_tail(suffix: &EffortSuffix, ink: Color, palette: &Palette) -> Option<El> {
     let word = |words: &str, font| {
         text(words.to_owned())
-            .font(font)
+            .font(palette.ui(font))
             .color(ink)
             .group_color(palette.foreground)
             .truncate()
@@ -1932,16 +1962,14 @@ pub fn model_chip(
         .active
         .and_then(|active| catalog.provider(&active.instance_id));
     if let Some(provider) = provider {
-        control = control.child(crate::provider_icons::provider_mark(
-            provider, 16.0, palette,
-        ));
+        control = control.child(picker_mark(provider, 16.0, palette));
     } else {
         // With no provider yet, a dashed mark holds its slot so "Choose model" reads as a control.
         control = control.child(glyph(&icons::CIRCLE_DASHED, 16.0, palette.muted));
     }
     control = control.child(
         text(name)
-            .font(type_::BODY_MEDIUM)
+            .font(palette.ui(type_::BODY_MEDIUM))
             .color(if open {
                 palette.foreground
             } else {
@@ -2200,6 +2228,41 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_registry_agent_t3_knows_wears_its_brand_not_the_registry_glyph() {
+        let registry = |id: &str, name: &str, icon: Option<&str>| {
+            ProviderSummary::list(&[json!({
+                "instanceId": id, "driver": "acpRegistry", "displayName": name,
+                "iconUrl": icon, "enabled": true, "installed": true, "status": "ready",
+            })])
+            .remove(0)
+        };
+        let antigravity = registry(
+            "acpRegistry_antigravity",
+            "Agent",
+            Some("https://cdn.agentclientprotocol.com/registry/v1/latest/antigravity.svg?v=2"),
+        );
+        assert_eq!(registry_brand(&antigravity), Some("antigravity"));
+        let named = registry("acpRegistry_gemini", "Gemini CLI", None);
+        assert_eq!(registry_brand(&named), Some("Gemini CLI"), "by name");
+        let unknown = registry(
+            "acpRegistry_foo",
+            "Foo Agent",
+            Some("https://x.test/foo.svg"),
+        );
+        assert_eq!(registry_brand(&unknown), None, "the registry glyph stays");
+        let all = providers();
+        let own = all
+            .iter()
+            .find(|provider| provider.driver == "antigravity")
+            .expect("the Antigravity driver");
+        assert_eq!(
+            registry_brand(own),
+            None,
+            "a driver's own mark already is its brand"
+        );
+    }
 
     fn providers() -> Vec<ProviderSummary> {
         ProviderSummary::list(&provider_json())
