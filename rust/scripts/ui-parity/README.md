@@ -59,7 +59,12 @@ and fails, naming what is missing, when the Rust shell lacks a structure Nightly
 pane's surfaces and their keys, every Settings navigation page and its label, the details card's
 sections and the sidebar's primitives. It also fails when a surface or dialog falls back to the
 stub it replaced (`STUB_CHECKS`), or the split pane's state stops being kept per thread.
-`--self-test` plants each kind of drift in a scratch copy and proves it fails. Audit a newer Nightly than this checkout carries with
+Beyond enum names, `DEEP_MARKER_CHECKS` and the trademark check enforce content-level parity —
+notice auto-dismiss, the linked thread pane, global tooltips, centered Scroll to end, sidebar
+draft indicators, global type scaling and font families, the New thread project picker, inline
+`html_render`, Settings → Projects/Providers/Scheduled tasks parity, Usage → Limits pooled
+accounts and price overrides — and R3 branding hygiene (no `T3 Code` bundle, wordmark or asset
+reuse). `--self-test` plants each kind of drift in a scratch copy and proves it fails. Audit a newer Nightly than this checkout carries with
 `NIGHTLY_ROOT=/path/to/t3code ./rust/scripts/ui-parity/run_all.sh`. Its `EXPECTED_GAPS` are strict
 like the xfail manifest: a gap that closes must be removed.
 
