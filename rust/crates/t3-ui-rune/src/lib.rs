@@ -17,6 +17,7 @@ pub mod motion;
 pub mod provider_icons;
 pub mod theme;
 pub mod view;
+pub mod webkit_render;
 
 use rune::{AppSpec, Waker};
 

@@ -5,6 +5,7 @@ pub mod composer_mentions;
 pub mod diff;
 pub mod files_surface;
 pub mod git_panel;
+pub mod html_render;
 pub mod inspector;
 pub mod issues_panel;
 pub mod keybindings_panel;
