@@ -8,6 +8,7 @@ pub mod git_panel;
 pub mod inspector;
 pub mod issues_panel;
 pub mod keybindings_panel;
+pub mod linked_thread_pane;
 pub mod links;
 pub mod mcp_panel;
 pub mod minimap;
@@ -116,9 +117,23 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         Overlay::Usage => layers.extend(usage_modal::modal(app, &palette, (width, height))),
         Overlay::BackgroundWork => layers.extend(overlays::background_work(app, &palette, height)),
         Overlay::ProjectScript => layers.extend(project_script::dialog(app, &palette, height)),
+        Overlay::NewThread => layers.extend(overlays::new_thread_picker(app, &palette, height)),
     }
+    layers.extend(
+        linked_thread_pane::pane(app, &palette, (width, height))
+            .into_iter()
+            .flatten(),
+    );
     if let Some(toast) = overlays::notice(app, &palette) {
         layers.push(toast);
+    }
+    // Last, so it floats over every overlay; only while its control is still on screen.
+    if let Some(tip) = app
+        .tooltip
+        .as_ref()
+        .filter(|tip| cx.window_layout(&tip.target).is_some())
+    {
+        layers.push(parts::tooltip_layer(tip, &palette));
     }
     // Hover and every other change land the way CSS does by default; surfaces that transition
     // on the web set their own curves (`crate::motion`).

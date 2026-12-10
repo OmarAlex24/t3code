@@ -840,6 +840,10 @@ another server, or work on this computer's own server meanwhile.",
     )
 }
 
+/// The plain-text attribution R3 carries wherever it introduces itself (`TRADEMARK.md`: a
+/// derived project says so, and that it is unofficial, without the T3 marks).
+pub const UNOFFICIAL: &str = "Unofficial Rust client derived from the T3 Code source code";
+
 fn welcome<S: 'static>(
     model: &Onboarding,
     bind: Bind<S, Onboarding, EnvironmentAction>,
@@ -891,8 +895,20 @@ fn welcome<S: 'static>(
                 .pb(8.0)
                 .child(
                     row()
-                        .child(text("T3").font(type_::BRAND).color(palette.foreground))
-                        .child(text(" Code").font(type_::BRAND_LIGHT).color(palette.muted)),
+                        .key("env/welcome/brand")
+                        .role("img")
+                        .label("R3")
+                        .gap(6.0)
+                        .center_y()
+                        .child(glyph(&crate::icons::R3_MARK, 18.0, palette.foreground))
+                        .child(text("R3").font(type_::BRAND).color(palette.foreground)),
+                )
+                .child(
+                    text(UNOFFICIAL)
+                        .key("env/welcome/unofficial")
+                        .font(type_::SMALL)
+                        .color(palette.muted)
+                        .align(rune::Align::Center),
                 )
                 .child(
                     text("Connect to a server to start")

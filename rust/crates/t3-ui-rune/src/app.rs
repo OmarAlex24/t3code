@@ -27,6 +27,7 @@ use t3_client_runtime::view_model::palette::{
 use t3_client_runtime::view_model::requests::{InputDraft, InputQuestion, build_answers};
 use t3_client_runtime::view_model::{TimelineEntry, ViewModelCache};
 use t3_client_runtime::{AppViewModel, ClientStore, StoreHandle, UiState};
+use t3_contracts::base::WireString as _;
 use tokio::sync::mpsc;
 
 use crate::attachments::{ComposerAttachments, PendingImageAttachment};
@@ -312,6 +313,17 @@ pub enum UiCommand {
         /// The side chat the right split pane shows.
         thread_id: Option<String>,
     },
+    /// Follow a thread on a linked environment through the connected one
+    /// (`peerLinks.subscribeThread`), paging its history and asking for a pairing as its pane
+    /// asks, until the pane closes (`LinkedThreadPane`).
+    OpenLinkedThread(crate::view::linked_thread_pane::LinkedThreadSession),
+    /// Pin or unpin a project (`projects.mutate` `project.update`), as New thread's picker does.
+    SetProjectPinned {
+        /// The project.
+        project_id: String,
+        /// Pinned or not.
+        pinned: bool,
+    },
     /// Open a checkout in an editor on the server's machine (`shell.openInEditor`).
     OpenInEditor {
         /// The checkout.
@@ -582,6 +594,20 @@ pub enum Overlay {
     BackgroundWork,
     /// `Add Action` / `Edit Action` (`ProjectScriptEditorDialog`).
     ProjectScript,
+    /// New thread's project picker (`chat.new`, the palette's `New thread in...`): the projects,
+    /// No project, and `⌘1`–`⌘9` to pick one at once.
+    NewThread,
+}
+
+/// The hover tooltip showing (`ui/tooltip.tsx`): what it says, over which control.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveTooltip {
+    /// The key of the control it floats over.
+    pub target: String,
+    /// What it says.
+    pub text: String,
+    /// The shortcut its keycap shows, written the portable way (`Ctrl N`).
+    pub shortcut: Option<String>,
 }
 
 /// What `thread.settle` and `thread.pin` flip on the open thread.
@@ -815,6 +841,12 @@ pub struct App {
     pub details_menu: Option<DetailsMenu>,
     /// The threads whose inline details card was closed this session (`inlineOpen: false`).
     pub details_closed: HashSet<String>,
+    /// The hover tooltip showing, once its control was rested on ([`crate::view::parts::tooltip`]).
+    pub tooltip: Option<ActiveTooltip>,
+    /// The read-only pane on a thread of a linked environment, while it is open.
+    pub linked_thread: Option<crate::view::linked_thread_pane::LinkedThreadPane>,
+    /// New thread's project picker: its search, highlight and the scratch project it waits on.
+    pub new_thread: crate::view::overlays::NewThreadPicker,
 }
 
 impl Default for App {
@@ -855,17 +887,22 @@ pub fn now_ms() -> i64 {
         })
 }
 
+/// A new window's UI state: the details card starts open where it fits inline
+/// (`DEFAULT_THREAD_PANEL_VISIBILITY`).
+fn initial_ui() -> UiState {
+    UiState {
+        terminal_id: DRAWER_TERMINAL_ID.to_owned(),
+        working_open: true,
+        inspector_open: true,
+        ..UiState::default()
+    }
+}
+
 impl App {
     /// A window over `store`.
     #[must_use]
     pub fn new(store: StoreHandle, link: Option<Link>, now_ms: i64) -> Self {
-        // The details card starts open where it fits inline (`DEFAULT_THREAD_PANEL_VISIBILITY`).
-        let ui = UiState {
-            terminal_id: DRAWER_TERMINAL_ID.to_owned(),
-            working_open: true,
-            inspector_open: true,
-            ..UiState::default()
-        };
+        let ui = initial_ui();
         let mut cache = ViewModelCache::default();
         let (vm, seen_revision, seen_view_revision) = store.read(|state| {
             (
@@ -959,6 +996,9 @@ impl App {
             lane_width: Cell::new(0.0),
             minimap: std::cell::RefCell::default(),
             details_menu: None,
+            tooltip: None,
+            linked_thread: None,
+            new_thread: crate::view::overlays::NewThreadPicker::default(),
         }
     }
 
@@ -1088,6 +1128,10 @@ impl App {
             )
         });
         self.vm = vm;
+        let drafts = &self.composer_drafts;
+        self.vm.sidebar.mark_unsent_drafts(|thread_id| {
+            drafts.get(thread_id).is_some_and(|draft| !draft.is_empty())
+        });
         self.seen_revision = revision;
         self.seen_view_revision = view_revision;
         self.environment_themes = themes;
@@ -1106,6 +1150,7 @@ impl App {
             });
         }
         self.settle_project();
+        self.settle_scratch();
         self.reload_after_reconnect();
         self.settle_requests();
         self.sync_settings_draft();
@@ -1235,6 +1280,18 @@ impl App {
         }
     }
 
+    /// Starts No project's thread once the scratch project it added reached the shell.
+    fn settle_scratch(&mut self) {
+        if let Some(project_id) = self.new_thread.pending_scratch.clone()
+            && self
+                .store
+                .read(|state| state.project(&project_id).is_some())
+        {
+            self.new_thread.pending_scratch = None;
+            self.new_thread_in(&project_id);
+        }
+    }
+
     /// What the window asked for while offline, asked again once the server is live.
     fn reload_after_reconnect(&mut self) {
         let live = self.vm.connection == t3_client_runtime::store::ConnectionStatus::Live;
@@ -1257,6 +1314,10 @@ impl App {
             }
             // Watched again at the next refresh.
             self.watched_side_chat = None;
+            // A session on the old connection died with it; read through the new one.
+            if let Some(pane) = self.linked_thread.take() {
+                self.open_linked_thread(pane.target);
+            }
         }
         self.was_live = live;
     }
@@ -1571,13 +1632,13 @@ impl App {
         )
     }
 
-    /// `MarkdownThreadLink`'s press: opens a thread of this environment; for one this client
-    /// cannot open, says why (`unknownThreadLinkLabel`).
+    /// `MarkdownThreadLink`'s press: opens a thread of this environment; one on a linked
+    /// environment opens read-only in its pane, read through this one (`resolveLinkedThreadOpen`:
+    /// this client has no connection of its own there); otherwise says why it cannot.
     pub fn open_thread_link(&mut self, link: &crate::view::links::ThreadLink) {
-        let (here, known) = self.store.read(|state| {
-            let environment = state
-                .config()
-                .map(|config| config.environment.environment_id.to_string());
+        let (here, known, via, linking) = self.store.read(|state| {
+            let config = state.config();
+            let environment = config.map(|config| config.environment.environment_id.to_string());
             let here = match (&link.environment_id, &environment) {
                 (Some(linked), Some(environment)) => linked == environment,
                 _ => true,
@@ -1585,10 +1646,26 @@ impl App {
             (
                 here,
                 here && state.thread_or_archived(&link.thread_id).is_some(),
+                environment,
+                config
+                    .is_some_and(|config| config.environment.capabilities.peer_links == Some(true)),
             )
         });
         if known {
             self.select_thread(&link.thread_id);
+            return;
+        }
+        if let (false, true, Some(via), Some(environment_id)) =
+            (here, linking, via, link.environment_id.clone())
+        {
+            let (label, title) = self.linked_names(&environment_id, &link.thread_id);
+            self.open_linked_thread(t3_client_runtime::linked_thread::LinkedThreadTarget {
+                via_environment_id: via,
+                environment_id,
+                thread_id: link.thread_id.clone(),
+                label,
+                title,
+            });
             return;
         }
         let text = if here {
@@ -1599,6 +1676,112 @@ impl App {
         self.store.update(|state| {
             state.push_notice(t3_client_runtime::store::NoticeTone::Info, text);
         });
+    }
+
+    /// What to call a linked environment and its thread until the first snapshot names them:
+    /// the subagent card or lineage row that pointed there, else the environment's id.
+    fn linked_names(&self, environment_id: &str, thread_id: &str) -> (String, Option<String>) {
+        let card = self.vm.conversation.as_ref().and_then(|conversation| {
+            conversation.entries.iter().find_map(|entry| match entry {
+                TimelineEntry::Subagent(card) => card
+                    .remote
+                    .as_ref()
+                    .filter(|remote| {
+                        remote.thread_id == thread_id && remote.environment_id == environment_id
+                    })
+                    .map(|remote| (remote.label.clone(), Some(card.title.clone()))),
+                _ => None,
+            })
+        });
+        let agent = || {
+            self.vm.inspector.as_ref().and_then(|inspector| {
+                inspector
+                    .agents
+                    .iter()
+                    .find(|agent| agent.thread_id == thread_id)
+                    .map(|agent| {
+                        (
+                            agent
+                                .environment_label
+                                .clone()
+                                .unwrap_or_else(|| environment_id.to_owned()),
+                            Some(agent.title.clone()),
+                        )
+                    })
+            })
+        };
+        card.or_else(agent)
+            .unwrap_or_else(|| (environment_id.to_owned(), None))
+    }
+
+    /// Opens `target` read-only in the linked thread pane and starts its session; the pane it
+    /// replaces lets its own session go.
+    pub fn open_linked_thread(
+        &mut self,
+        target: t3_client_runtime::linked_thread::LinkedThreadTarget,
+    ) {
+        let via = self
+            .store
+            .read(|state| {
+                state
+                    .config()
+                    .map(|config| config.environment.label.as_str().to_owned())
+            })
+            .unwrap_or_else(|| "this environment".to_owned());
+        let (pane, session) = crate::view::linked_thread_pane::LinkedThreadPane::open(
+            target,
+            via,
+            crate::view::workspace::utility_wake(self),
+        );
+        self.close_overlay();
+        self.tooltip = None;
+        self.linked_thread = Some(pane);
+        self.send(UiCommand::OpenLinkedThread(session));
+    }
+
+    /// Closes the linked thread pane; its session ends with it, and so does a tooltip over one
+    /// of its controls.
+    pub fn close_linked_thread(&mut self) {
+        self.linked_thread = None;
+        if self
+            .tooltip
+            .as_ref()
+            .is_some_and(|tip| tip.target.starts_with("linked-thread/"))
+        {
+            self.tooltip = None;
+        }
+    }
+
+    /// Takes what the linked thread's session landed; whether the pane changed. A pairing the
+    /// linked environment minted fills the Environments form, where the user pairs with it.
+    fn take_linked_thread(&mut self) -> bool {
+        let Some(pane) = self.linked_thread.as_mut() else {
+            return false;
+        };
+        let (changed, ready) = pane.take_updates();
+        if let Some(pairing) = ready {
+            let label = pane.target.label.clone();
+            self.environments.pairing.server_url =
+                TextEdit::new(pairing.urls.first().map_or("", String::as_str));
+            self.environments.pairing.token =
+                TextEdit::new(pairing.credential.as_deref().unwrap_or_default());
+            self.close_linked_thread();
+            self.open_panel(Panel::Environments);
+            self.store.update(|state| {
+                state.push_notice(
+                    t3_client_runtime::store::NoticeTone::Info,
+                    format!("{label} is ready to pair. Connect to it here to send messages."),
+                );
+            });
+        }
+        changed
+    }
+
+    /// `Enter code`: the linked environment minted no pairing, so the user pairs by hand.
+    pub fn pair_linked_environment_by_hand(&mut self) {
+        self.close_linked_thread();
+        self.open_panel(Panel::Environments);
+        env_dispatch(self, EnvironmentAction::FocusPairing);
     }
 
     /// `MarkdownFileLink`'s press: opens `target` (a path with its `:line` position) in the
@@ -2368,10 +2551,73 @@ impl App {
         })
     }
 
-    /// Starts a thread in the active project and opens it.
+    /// `chat.new`: New thread's project picker ([`Overlay::NewThread`]).
     pub fn new_thread(&mut self) {
+        self.open_overlay(Overlay::NewThread);
+    }
+
+    /// `chat.newLocal`: starts a thread in the active project at once.
+    pub fn new_thread_here(&mut self) {
         if let Some(project_id) = self.active_project() {
             self.new_thread_in(&project_id);
+        }
+    }
+
+    /// `chat.newWithoutProject` (No project): a thread in the server's scratch project, adding
+    /// that project at the server's scratch root first when it has none yet.
+    pub fn new_thread_without_project(&mut self) {
+        let (root, existing) = self.store.read(|state| {
+            let root = state
+                .config()
+                .and_then(|config| config.scratch_workspace_root.as_ref())
+                .map(ToString::to_string);
+            let existing = root.as_deref().and_then(|root| {
+                state
+                    .projects()
+                    .iter()
+                    .find(|project| project.workspace_root.as_str() == root)
+                    .map(|project| project.id.to_string())
+            });
+            (root, existing)
+        });
+        if let Some(project_id) = existing {
+            self.new_thread_in(&project_id);
+            return;
+        }
+        let Some(root) = root else {
+            self.store.update(|state| {
+                state.push_notice(
+                    t3_client_runtime::store::NoticeTone::Info,
+                    "This server has no place for threads without a project.",
+                );
+            });
+            return;
+        };
+        let Ok(project_id) = commands::new_id("project") else {
+            return;
+        };
+        self.close_overlay();
+        self.new_thread.pending_scratch = Some(project_id.clone());
+        self.send(UiCommand::AddProject {
+            project_id,
+            title: crate::view::overlays::NO_PROJECT.to_owned(),
+            workspace_root: root,
+        });
+    }
+
+    /// Pins or unpins a project, as New thread's picker toggles it.
+    pub fn set_project_pinned(&mut self, project_id: &str, pinned: bool) {
+        self.send(UiCommand::SetProjectPinned {
+            project_id: project_id.to_owned(),
+            pinned,
+        });
+    }
+
+    /// Puts a thread's stored draft away (`Discard draft`).
+    pub fn discard_draft(&mut self, thread_id: &str) {
+        if self.composer_drafts.remove(thread_id).is_some() {
+            self.tooltip = None;
+            self.refresh();
         }
     }
 
@@ -2441,6 +2687,7 @@ impl App {
     /// Opens `overlay`, closing any other.
     pub fn open_overlay(&mut self, overlay: Overlay) {
         self.overlay = overlay;
+        self.tooltip = None;
         match overlay {
             Overlay::Palette => {
                 self.palette_query.clear();
@@ -2464,6 +2711,10 @@ impl App {
             Overlay::ModelPicker => self.model_picker_opened(),
             Overlay::RuntimeMode => self.model_picker.preview_mode = None,
             Overlay::Usage => crate::view::usage_modal::load(self, false),
+            Overlay::NewThread => {
+                self.new_thread.query.clear();
+                self.new_thread.index = 0;
+            }
             Overlay::BackgroundWork | Overlay::ProjectScript | Overlay::None => {}
         }
     }
@@ -2649,6 +2900,13 @@ impl App {
     /// Retries the connection now.
     pub fn reconnect(&mut self) {
         self.send(UiCommand::Reconnect);
+    }
+
+    /// Clears the notice once its lifetime has passed (`dismissAfterVisibleMs`); whether it
+    /// did. [`poll`] calls it and asks to wake when the shown notice is due, never sooner.
+    fn expire_notices(&mut self) -> bool {
+        let now = now_ms();
+        self.store.update(|state| state.expire_notice_if_due(now))
     }
 
     /// Hides the notice on screen.
@@ -2897,6 +3155,7 @@ impl App {
         // `rightPanel.toggle` (mod+alt+b) and `rightPanel.toggleMaximized` (mod+alt+e).
         if event.mods.alt && self.overlay == Overlay::None {
             match typed {
+                'n' if !self.terminal_focused => self.new_thread_without_project(),
                 'b' => self.toggle_right_panel(),
                 'e' if self.right_panel.open => self.toggle_right_panel_maximized(),
                 _ => return false,
@@ -2916,7 +3175,7 @@ impl App {
             ('d', false) | ('b', true) if free && bare => self.toggle_inspector(),
             ('b', false) if !shell_keys => self.toggle_sidebar(),
             ('n', false) | ('o', true) if free && bare => self.new_thread(),
-            ('n', true) if bare => self.new_thread(),
+            ('n', true) if bare => self.new_thread_here(),
             ('g', true) => self.toggle_panel(Panel::Git),
             ('u', false) if free => self.toggle_overlay(Overlay::Usage),
             ('m', true) if free && matches!(self.overlay, Overlay::None | Overlay::ModelPicker) => {
@@ -3722,10 +3981,17 @@ fn merge_draft_text(current: &str, failed: &str) -> String {
 /// re-reads only the drawer.
 pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
     let attached = app.take_attachment_arrivals();
+    app.expire_notices();
+    // One wake when the shown notice is due; none while no notice counts down.
+    if let Some(due) = app.store.read(ClientStore::notice_expires_at_ms) {
+        let left = u64::try_from(due.saturating_sub(now_ms())).unwrap_or(0);
+        tx.wake_after(std::time::Duration::from_millis(left));
+    }
     let copied = app.timeline_ui.tick(clock, tx)
         | crate::view::timeline::tick_clock(app, tx)
         | app.composer_mentions.take_answer()
         | crate::view::workspace::take_utility_answers(app)
+        | app.take_linked_thread()
         | attached;
     let (revision, view_revision) = app
         .store
@@ -3774,7 +4040,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
     use serde_json::{Value, json};
     use t3_client_runtime::StoreHandle;
@@ -3790,7 +4056,7 @@ mod tests {
 
     const PNG: &[u8] = include_bytes!("../../../../apps/web/public/favicon-32x32.png");
 
-    fn golden(schema: &str, name: &str) -> Value {
+    pub(crate) fn golden(schema: &str, name: &str) -> Value {
         let golden = t3_parity_harness::load_golden_json("contracts/orchestration_v2.json");
         golden["schemas"][schema]["samples"]
             .as_array()
@@ -3799,7 +4065,7 @@ mod tests {
             .expect("a golden sample")
     }
 
-    fn thread(id: &str, updated: &str, extra: &Value) -> Value {
+    pub(crate) fn thread(id: &str, updated: &str, extra: &Value) -> Value {
         let mut thread = golden("OrchestrationV2ThreadShell", "composedA");
         for (key, value) in [
             ("id", json!(id)),
@@ -3837,7 +4103,7 @@ mod tests {
     }
 
     /// One thread on each shelf: pinned, two in the inbox, working, snoozed and settled.
-    fn store() -> StoreHandle {
+    pub(crate) fn store() -> StoreHandle {
         let mut project = golden("OrchestrationProjectShell", "sample0");
         project["id"] = json!("p1");
         project["title"] = json!("t3code");
@@ -3876,13 +4142,26 @@ mod tests {
         store
     }
 
-    fn now() -> i64 {
+    pub(crate) fn now() -> i64 {
         t3_contracts::DateTimeUtc::parse("2026-12-08T10:00:00.000Z")
             .expect("an instant")
             .epoch_millis()
     }
 
-    fn app() -> (App, mpsc::UnboundedReceiver<UiCommand>) {
+    /// The `minimal` server config, with linked environments read through it and `edit` applied.
+    pub(crate) fn config(edit: impl FnOnce(&mut Value)) -> t3_contracts::server::ServerConfig {
+        let golden = t3_parity_harness::load_golden_json("contracts/auth_server.json");
+        let mut config = golden["schemas"]["ServerConfig"]["samples"]
+            .as_array()
+            .and_then(|samples| samples.iter().find(|sample| sample["name"] == "minimal"))
+            .map(|sample| sample["output"].clone())
+            .expect("a minimal server config");
+        config["environment"]["capabilities"]["peerLinks"] = json!(true);
+        edit(&mut config);
+        serde_json::from_value(config).expect("the server config decodes")
+    }
+
+    pub(crate) fn app() -> (App, mpsc::UnboundedReceiver<UiCommand>) {
         let (commands, sent) = mpsc::unbounded_channel();
         let link = Link {
             commands,
@@ -3893,11 +4172,11 @@ mod tests {
         (App::new(store(), Some(link), now()), sent)
     }
 
-    fn sent(receiver: &mut mpsc::UnboundedReceiver<UiCommand>) -> Vec<UiCommand> {
+    pub(crate) fn sent(receiver: &mut mpsc::UnboundedReceiver<UiCommand>) -> Vec<UiCommand> {
         std::iter::from_fn(|| receiver.try_recv().ok()).collect()
     }
 
-    fn cmd(typed: char, shift: bool) -> KeyEvent {
+    pub(crate) fn cmd(typed: char, shift: bool) -> KeyEvent {
         KeyEvent {
             key: Key::Command(typed),
             mods: Mods {
@@ -4097,15 +4376,26 @@ mod tests {
         assert!(!app.details_open());
 
         sent(&mut receiver);
-        for chord in [cmd('n', false), cmd('o', true), cmd('n', true)] {
+        for chord in [cmd('n', false), cmd('o', true)] {
             app.select_thread("new");
             assert!(app.shortcut(&chord));
+            assert_eq!(
+                app.overlay,
+                Overlay::NewThread,
+                "{chord:?} (chat.new) opens New thread's project picker"
+            );
+            app.close_overlay();
         }
+        app.select_thread("new");
+        assert!(app.shortcut(&cmd('n', true)));
         let created = sent(&mut receiver)
             .into_iter()
             .filter(|command| matches!(command, UiCommand::CreateThread { .. }))
             .count();
-        assert_eq!(created, 3, "⌘N, ⌘⇧O and ⌘⇧N each start a thread");
+        assert_eq!(
+            created, 1,
+            "only ⌘⇧N (chat.newLocal) starts a thread in the open thread's project at once"
+        );
 
         app.terminal_focused = true;
         for chord in [
@@ -4121,13 +4411,13 @@ mod tests {
         }
     }
 
-    fn settle(runtime: &mut Runtime<App>) {
+    pub(crate) fn settle(runtime: &mut Runtime<App>) {
         for _ in 0..60 {
             runtime.frame(1.0 / 60.0);
         }
     }
 
-    fn rect(runtime: &Runtime<App>, key: &str) -> [f32; 4] {
+    pub(crate) fn rect(runtime: &Runtime<App>, key: &str) -> [f32; 4] {
         runtime
             .presented(key)
             .unwrap_or_else(|| panic!("{key} is on screen"))

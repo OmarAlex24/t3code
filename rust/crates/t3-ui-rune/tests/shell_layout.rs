@@ -1290,6 +1290,17 @@ fn new_thread_and_add_project_dispatch_from_the_sidebar() {
     drain(&mut commands);
     runtime.click("sidebar/new-thread");
     settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::NewThread);
+    assert!(
+        runtime.presented("new-thread/picker").is_some(),
+        "New thread asks which project first"
+    );
+    assert!(
+        drain(&mut commands).is_empty(),
+        "nothing starts before a pick"
+    );
+    runtime.click("new-thread/project/p1");
+    settle(&mut runtime);
     let UiCommand::CreateThread {
         thread_id,
         project_id,
@@ -1381,6 +1392,8 @@ fn a_refused_thread_create_puts_the_previous_thread_back() {
     settle(&mut runtime);
     drain(&mut commands);
     runtime.click("sidebar/new-thread");
+    settle(&mut runtime);
+    runtime.click("new-thread/project/p1");
     settle(&mut runtime);
     let UiCommand::CreateThread {
         thread_id, model, ..

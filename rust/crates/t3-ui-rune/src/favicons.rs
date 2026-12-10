@@ -140,8 +140,8 @@ fn lock(slots: &Mutex<Slots>) -> MutexGuard<'_, Slots> {
 }
 
 /// The PNG an ICO carries at the smallest size covering the decoded tile (else its largest).
-/// Rune's ICO decoder refuses PNG entries that are not 8-bit RGBA, as T3 Code's own
-/// `favicon.ico` has; its PNG decoder reads them.
+/// Rune's ICO decoder refuses PNG entries that are not 8-bit RGBA, as the `pingdotgg/t3code`
+/// repository's `favicon.ico` has; its PNG decoder reads them.
 fn ico_png(ico: &[u8]) -> Option<&[u8]> {
     const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
     let le = |at: usize, width: usize| {
@@ -352,8 +352,8 @@ mod tests {
         FaviconCache, MAX_FAVICON_BYTES as MAX, Slot, Source, favicon_body, http_get, lock,
     };
 
-    /// T3 Code's own favicons, what Nightly shows for `pingdotgg/t3code`: the 32-point PNG and
-    /// the `favicon.ico` whose entries are 16-bit PNGs.
+    /// The favicons the `pingdotgg/t3code` repository ships, which Nightly shows for that
+    /// project: the 32-point PNG and the `favicon.ico` whose entries are 16-bit PNGs.
     const T3_FAVICON: &[u8] = include_bytes!("../../../../apps/web/public/favicon-32x32.png");
     const T3_FAVICON_ICO: &[u8] = include_bytes!("../../../../apps/web/public/favicon.ico");
     const WAIT: Duration = Duration::from_secs(10);

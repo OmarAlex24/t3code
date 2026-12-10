@@ -713,6 +713,7 @@ impl Rows<'_> {
             provider_kind: provider.map(|provider| provider.driver.clone()),
             provider_instance: provider.map(|provider| provider.instance_id.clone()),
             pull_request: pull_request(thread),
+            has_unsent_draft: false,
             thread_id,
         }
     }
@@ -732,6 +733,32 @@ impl Rows<'_> {
             .filter(|thread| open || selected == Some(thread.id.as_str()))
             .map(|thread| self.row(thread, Some(section)))
             .collect()
+    }
+}
+
+impl SidebarModel {
+    /// How the list names project `project_id` (its repository unless renamed), for pickers
+    /// that list projects the way the sidebar does.
+    #[must_use]
+    pub fn project_label(store: &ClientStore, project_id: &str) -> String {
+        repo_slug(store, project_id)
+    }
+
+    /// Flags every row whose thread holds an unsent draft (`has_draft`), except the open
+    /// thread's, whose draft is the composer itself (`useThreadHasUnsentDraft(isRouteThread ?
+    /// null : ref)`). The drafts live in the window, so it marks a derived model.
+    pub fn mark_unsent_drafts(&mut self, has_draft: impl Fn(&str) -> bool) {
+        for row in self
+            .rows
+            .iter_mut()
+            .chain(&mut self.pinned)
+            .chain(&mut self.inbox)
+            .chain(&mut self.working)
+            .chain(&mut self.snoozed)
+            .chain(&mut self.settled)
+        {
+            row.has_unsent_draft = !row.selected && has_draft(&row.thread_id);
+        }
     }
 }
 
@@ -797,5 +824,77 @@ pub(super) fn sidebar(
         settled: rows.shelf(&settled, Section::Settled, ui.settled_open),
         archived_count: store.archived_count(),
         has_projects: !store.projects().is_empty(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ProjectBadge, RowStatus, SidebarModel, SidebarRow};
+
+    fn row(thread_id: &str, selected: bool) -> SidebarRow {
+        SidebarRow {
+            thread_id: thread_id.to_owned(),
+            repo_slug: "acme/app".to_owned(),
+            badge: ProjectBadge::for_name("app"),
+            workspace_root: None,
+            title: thread_id.to_owned(),
+            environment_label: "This computer".to_owned(),
+            environment_machine: None,
+            status: RowStatus::Idle,
+            meta: "1m".to_owned(),
+            status_since: None,
+            running_subagents: 0,
+            selected,
+            is_pinned: false,
+            needs_attention: false,
+            can_snooze: true,
+            provider_kind: None,
+            provider_instance: None,
+            pull_request: None,
+            has_unsent_draft: false,
+        }
+    }
+
+    fn flagged(rows: &[SidebarRow]) -> Vec<&str> {
+        rows.iter()
+            .filter(|row| row.has_unsent_draft)
+            .map(|row| row.thread_id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn only_other_threads_with_a_draft_show_the_unsent_draft_pen() {
+        let mut model = SidebarModel {
+            rows: vec![
+                row("open", true),
+                row("drafted", false),
+                row("clean", false),
+            ],
+            inbox: vec![
+                row("open", true),
+                row("drafted", false),
+                row("clean", false),
+            ],
+            settled: vec![row("settled-draft", false)],
+            ..SidebarModel::default()
+        };
+        model.mark_unsent_drafts(|id| matches!(id, "open" | "drafted" | "settled-draft"));
+        assert_eq!(
+            flagged(&model.inbox),
+            ["drafted"],
+            "the open thread's draft is the composer"
+        );
+        assert_eq!(flagged(&model.rows), ["drafted"]);
+        assert_eq!(
+            flagged(&model.settled),
+            ["settled-draft"],
+            "every shelf is marked"
+        );
+
+        model.mark_unsent_drafts(|_| false);
+        assert!(
+            flagged(&model.inbox).is_empty(),
+            "a discarded draft clears the pen"
+        );
     }
 }

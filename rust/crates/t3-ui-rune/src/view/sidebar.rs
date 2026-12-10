@@ -20,7 +20,7 @@ use crate::icons;
 use crate::motion::TRANSITION;
 use crate::provider_icons::provider_mark;
 use crate::theme::{Palette, metrics, srgb, srgba, type_};
-use crate::view::parts::{LAPTOP, SERVER};
+use crate::view::parts::{self, LAPTOP, SERVER};
 use crate::view::settings::general::CONFIRMATIONS;
 use crate::view::stage_backdrop::{self, Identification};
 use crate::view::{ButtonLook, button, control_feel, glyph, monogram};
@@ -55,9 +55,12 @@ pub const MAX_WIDTH: f32 = 420.0;
 const RAIL_WIDTH: f32 = 4.0;
 /// What the rail takes from each right inset.
 const EDGE: f32 = RAIL_WIDTH;
-/// The wordmark's width (`T3` in [`type_::BRAND`], `Code` in [`type_::BODY_MEDIUM`]), which
-/// neither the interface font size nor the theme changes.
-const BRAND_WIDTH: f32 = 58.0;
+/// The wordmark's width (the 16-point R3 mark, its 6-point gap, then `R3` in
+/// [`type_::BRAND`]), which neither the interface font size nor the theme changes.
+const BRAND_WIDTH: f32 = 41.0;
+/// The key of a row's unsent draft pen (`sidebar-draft-indicator-<thread>`); each row's is this
+/// and its thread's id.
+const DRAFT_INDICATOR: &str = "sidebar/draft-indicator";
 /// The thread menu's and confirmation's entrance and exit.
 const POPOVER_MOTION: Curve = Curve::tween(0.13, Easing::EASE_OUT);
 
@@ -519,12 +522,18 @@ fn history_button(app: &App, back: bool, palette: &Palette) -> El {
             .opacity(0.64)
             .child(glyph(arrow, 14.0, icon_ink(palette)));
     }
-    snappy(
-        control
-            .hover_fill(palette.row_hover)
-            .hover_group()
-            .on_press(move |app: &mut App| app.navigate_history(back))
-            .child(glyph(arrow, 14.0, icon_ink(palette)).group_color(palette.sidebar_foreground)),
+    parts::tooltip(
+        snappy(
+            control
+                .hover_fill(palette.row_hover)
+                .hover_group()
+                .on_press(move |app: &mut App| app.navigate_history(back))
+                .child(
+                    glyph(arrow, 14.0, icon_ink(palette)).group_color(palette.sidebar_foreground),
+                ),
+        ),
+        label,
+        Some(if back { "Ctrl [" } else { "Ctrl ]" }),
     )
 }
 
@@ -552,7 +561,7 @@ fn wordmark(app: &App, palette: &Palette, titlebar_inset: f32, badge: bool) -> E
         .gap(CONTROL_GAP - 1.0)
         .center_y()
         .window_drag()
-        .child(
+        .child(parts::tooltip(
             sidebar_button(
                 "sidebar/toggle",
                 "Hide sidebar",
@@ -561,20 +570,26 @@ fn wordmark(app: &App, palette: &Palette, titlebar_inset: f32, badge: bool) -> E
                 palette,
             )
             .on_press(App::hide_sidebar),
-        )
+            "Hide sidebar",
+            Some("Ctrl B"),
+        ))
         .child(
             row()
                 .gap(4.0)
                 .center_y()
-                .child(
+                .child(parts::tooltip(
                     row()
                         .key("sidebar/brand")
+                        .role("img")
+                        .label("R3")
                         .h(28.0)
-                        .gap(4.0)
+                        .gap(6.0)
                         .center_y()
-                        .child(text("T3").font(type_::BRAND).color(palette.foreground))
-                        .child(text("Code").font(type_::BODY_MEDIUM).color(palette.muted)),
-                )
+                        .child(glyph(&icons::R3_MARK, 16.0, palette.foreground))
+                        .child(text("R3").font(type_::BRAND).color(palette.foreground)),
+                    crate::view::onboarding::UNOFFICIAL,
+                    None,
+                ))
                 .child(
                     row()
                         .key("sidebar/history")
@@ -589,34 +604,38 @@ fn wordmark(app: &App, palette: &Palette, titlebar_inset: f32, badge: bool) -> E
 /// `SidebarThreadHeader`: the search field and, beside it rather than inside it, the Add project
 /// and New thread buttons: a button never nests another.
 fn search(palette: &Palette) -> El {
-    let open_palette = snappy(
-        row()
-            .key("sidebar/search")
-            .role("button")
-            .label("Search threads and commands")
-            .on_press(|app: &mut App| app.open_overlay(Overlay::Palette))
-            .h(32.0)
-            .grow(1.0)
-            .min_w(0.0)
-            .px(8.0)
-            .gap(8.0)
-            .center_y()
-            .radius(RADIUS)
-            .hover_fill(palette.row_hover)
-            .hover_group()
-            .child(
-                glyph(&icons::SEARCH, 16.0, icon_ink(palette))
-                    .group_color(palette.sidebar_foreground),
-            )
-            .child(
-                text("Search")
-                    .font(type_::BODY_MEDIUM)
-                    .color(palette.muted)
-                    .group_color(palette.sidebar_foreground)
-                    .truncate()
-                    .grow(1.0)
-                    .min_w(0.0),
-            ),
+    let open_palette = parts::tooltip(
+        snappy(
+            row()
+                .key("sidebar/search")
+                .role("button")
+                .label("Search threads and commands")
+                .on_press(|app: &mut App| app.open_overlay(Overlay::Palette))
+                .h(32.0)
+                .grow(1.0)
+                .min_w(0.0)
+                .px(8.0)
+                .gap(8.0)
+                .center_y()
+                .radius(RADIUS)
+                .hover_fill(palette.row_hover)
+                .hover_group()
+                .child(
+                    glyph(&icons::SEARCH, 16.0, icon_ink(palette))
+                        .group_color(palette.sidebar_foreground),
+                )
+                .child(
+                    text("Search")
+                        .font(palette.ui(type_::BODY_MEDIUM))
+                        .color(palette.muted)
+                        .group_color(palette.sidebar_foreground)
+                        .truncate()
+                        .grow(1.0)
+                        .min_w(0.0),
+                ),
+        ),
+        "Search threads and commands",
+        Some("Ctrl K"),
     );
     row()
         .key("sidebar/search-bar")
@@ -628,17 +647,20 @@ fn search(palette: &Palette) -> El {
         .child(
             // Nightly's project scope trigger (`Projects`, a folder glyph); its Add project entry
             // is the one this client has, so the trigger opens it.
-            sidebar_button(
-                "sidebar/add-project",
+            parts::tooltip(
+                sidebar_button(
+                    "sidebar/add-project",
+                    "Projects",
+                    &icons::FOLDER,
+                    CONTROL_SIZE,
+                    palette,
+                )
+                .on_press(|app: &mut App| app.toggle_overlay(Overlay::AddProject)),
                 "Projects",
-                &icons::FOLDER,
-                CONTROL_SIZE,
-                palette,
-            )
-            .help("Projects")
-            .on_press(|app: &mut App| app.toggle_overlay(Overlay::AddProject)),
+                None,
+            ),
         )
-        .child(
+        .child(parts::tooltip(
             sidebar_button(
                 "sidebar/new-thread",
                 "New thread",
@@ -646,9 +668,10 @@ fn search(palette: &Palette) -> El {
                 CONTROL_SIZE,
                 palette,
             )
-            .help(format!("New thread ({})", crate::view::mod_key("N")))
             .on_press(App::new_thread),
-        )
+            "New thread",
+            Some("Ctrl N"),
+        ))
 }
 
 /// Which shelf a row sits on: what its hover offers and how it rests.
@@ -684,7 +707,7 @@ fn top_status(item: &SidebarRow, palette: &Palette) -> Option<(&'static Icon, Co
 fn status_slot(app: &App, item: &SidebarRow, palette: &Palette) -> El {
     let Some((glyph_icon, ink)) = top_status(item, palette) else {
         return text(item.meta.clone())
-            .font(type_::SMALL)
+            .font(palette.ui(type_::SMALL))
             .color(palette.secondary);
     };
     let mut slot = row()
@@ -693,12 +716,16 @@ fn status_slot(app: &App, item: &SidebarRow, palette: &Palette) -> El {
         .gap(4.0)
         .center_y()
         .child(glyph(glyph_icon, 14.0, ink))
-        .child(text(item.meta.clone()).font(type_::SMALL_MEDIUM).color(ink));
+        .child(
+            text(item.meta.clone())
+                .font(palette.ui(type_::SMALL_MEDIUM))
+                .color(ink),
+        );
     if let Some(since) = item.status_since {
         slot = slot.child(
             text(format_working_duration(app.now_ms - since))
                 .key(format!("thread/{}/duration", item.thread_id))
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(ink),
         );
     }
@@ -712,7 +739,6 @@ fn row_control(key: String, label: &str) -> El {
             .key(key)
             .role("button")
             .label(label.to_owned())
-            .help(label.to_owned())
             .h_full()
             .px(6.0)
             .gap(4.0)
@@ -727,28 +753,65 @@ fn row_control(key: String, label: &str) -> El {
 fn hover_controls(item: &SidebarRow, snooze_open: bool, palette: &Palette) -> El {
     let ink = palette.muted;
     let mut group = row().h_full().center_y();
+    if item.has_unsent_draft {
+        group = group.child(discard_draft(item, palette));
+    }
     if item.can_snooze {
         let thread_id = item.thread_id.clone();
-        group = group.child(
+        group = group.child(parts::tooltip(
             row_control(format!("thread/{}/snooze", item.thread_id), "Snooze thread")
                 .has_popup(HasPopup::Menu)
                 .expanded(snooze_open)
                 .on_press(move |app: &mut App| app.toggle_snooze_menu(&thread_id))
                 .child(glyph(&icons::CLOCK, 12.0, ink).group_color(palette.foreground)),
-        );
+            "Snooze thread",
+            None,
+        ));
     }
     let thread_id = item.thread_id.clone();
-    group.child(
+    group.child(parts::tooltip(
         row_control(format!("thread/{}/settle", item.thread_id), "Settle thread")
             .on_press(move |app: &mut App| app.set_settled(&thread_id, true))
             .child(glyph(&icons::CHECK, 14.0, ink).group_color(palette.foreground))
             .child(
                 text("Settle")
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(ink)
                     .group_color(palette.foreground),
             ),
+        "Settle thread",
+        Some("Ctrl Shift S"),
+    ))
+}
+
+/// A draft row's `Discard draft` (`XIcon`): puts the thread's unsent draft away.
+fn discard_draft(item: &SidebarRow, palette: &Palette) -> El {
+    let thread_id = item.thread_id.clone();
+    parts::tooltip(
+        row_control(
+            format!("thread/{}/discard-draft", item.thread_id),
+            "Discard draft",
+        )
+        .on_press(move |app: &mut App| app.discard_draft(&thread_id))
+        .child(glyph(&icons::X, 14.0, palette.muted).group_color(palette.foreground)),
+        "Discard draft",
+        None,
     )
+}
+
+/// The unsent draft pen (`draftPenClassName`: `size-3` in the warning ink), before the project
+/// icon of a row whose thread holds a draft while another thread is open.
+fn draft_pen(item: &SidebarRow, palette: &Palette) -> Option<El> {
+    item.has_unsent_draft.then(|| {
+        parts::tooltip(
+            glyph(&icons::SQUARE_PEN, 12.0, palette.warning)
+                .key(format!("{DRAFT_INDICATOR}/{}", item.thread_id))
+                .role("img")
+                .label("Unsent draft"),
+            "Unsent draft",
+            None,
+        )
+    })
 }
 
 /// The hover controls at rest: pinned out of flow over the status slot, on a backing of the
@@ -838,11 +901,12 @@ fn row_top(
         .h(20.0)
         .gap(6.0)
         .center_y()
+        .children(draft_pen(item, palette))
         .child(project_mark(app, item, palette))
         .child(
             text(item.repo_slug.clone())
                 .key(format!("thread/{}/project", item.thread_id))
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.secondary)
                 .truncate()
                 .shrink()
@@ -880,11 +944,11 @@ fn pin_mark(item: &SidebarRow, palette: &Palette) -> El {
 /// The card's title: lighter while the row recedes.
 fn row_title(title: &str, recede: bool, palette: &Palette) -> El {
     text(title.to_owned())
-        .font(if recede {
+        .font(palette.ui(if recede {
             type_::BODY
         } else {
             type_::BODY_MEDIUM
-        })
+        }))
         .color(if recede {
             palette.foreground.alpha(0.75)
         } else {
@@ -982,7 +1046,7 @@ fn pull_request_badge(thread_id: &str, pull: RowPullRequest, palette: &Palette) 
         .gap(2.0)
         .center_y()
         .child(glyph(glyph_icon, 12.0, ink))
-        .child(text(pull.text()).font(type_::SMALL).color(ink))
+        .child(text(pull.text()).font(palette.ui(type_::SMALL)).color(ink))
 }
 
 /// The running subagents badge (`subagentsBadge`): the bot in the muted icon ink, then the
@@ -1009,7 +1073,7 @@ fn subagents_badge(item: &SidebarRow, palette: &Palette) -> Option<El> {
             .child(glyph(&icons::BOT, 14.0, palette.icon_muted))
             .child(
                 text(count.to_string())
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(palette.secondary),
             )
     })
@@ -1032,7 +1096,7 @@ fn meta_line(app: &App, item: &SidebarRow, palette: &Palette) -> El {
         ))
         .child(
             text(item.environment_label.clone())
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.secondary)
                 .truncate()
                 .shrink()
@@ -1131,6 +1195,11 @@ fn row_surface(item: &SidebarRow, state: &RowState<'_>, content: El, palette: &P
         }
     } else if state.menu.is_some() || state.confirming {
         surface = surface.fill(palette.row_hover);
+    } else if item.has_unsent_draft {
+        // `draftSurfaceClassName`: `bg-warning/4 hover:bg-warning/8`.
+        surface = surface
+            .fill(palette.warning.alpha(0.04))
+            .hover_fill(palette.warning.alpha(0.08));
     } else {
         surface = surface.hover_fill(palette.row_hover);
     }
@@ -1209,7 +1278,7 @@ fn slim_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El
         rename_field(app, palette)
     } else {
         text(item.title.clone())
-            .font(type_::BODY)
+            .font(palette.ui(type_::BODY))
             .color(if quiet {
                 palette.secondary
             } else {
@@ -1229,6 +1298,7 @@ fn slim_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El
         .px(ROW_INSET)
         .gap(10.0)
         .center_y()
+        .children(draft_pen(item, palette))
         .child(mark)
         .child(title);
     if item.is_pinned {
@@ -1241,12 +1311,12 @@ fn slim_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El
             .child(glyph(&icons::ALARM_CLOCK, 12.0, palette.info))
             .child(
                 text(item.meta.clone())
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(palette.info),
             )
     } else {
         text(item.meta.clone())
-            .font(type_::SMALL)
+            .font(palette.ui(type_::SMALL))
             .color(palette.secondary)
     };
     let mut slot = row()
@@ -1282,19 +1352,27 @@ fn slim_action(item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
     let ink = palette.muted;
     let thread_id = item.thread_id.clone();
     let control = if shelf == Shelf::Snoozed {
-        row_control(
-            format!("thread/{}/unsnooze", item.thread_id),
+        parts::tooltip(
+            row_control(
+                format!("thread/{}/unsnooze", item.thread_id),
+                "Wake thread now",
+            )
+            .on_press(move |app: &mut App| app.wake_thread(&thread_id))
+            .child(glyph(&icons::ALARM_CLOCK_OFF, 12.0, ink).group_color(palette.foreground)),
             "Wake thread now",
+            None,
         )
-        .on_press(move |app: &mut App| app.wake_thread(&thread_id))
-        .child(glyph(&icons::ALARM_CLOCK_OFF, 12.0, ink).group_color(palette.foreground))
     } else {
-        row_control(
-            format!("thread/{}/unsettle", item.thread_id),
+        parts::tooltip(
+            row_control(
+                format!("thread/{}/unsettle", item.thread_id),
+                "Un-settle thread",
+            )
+            .on_press(move |app: &mut App| app.set_settled(&thread_id, false))
+            .child(glyph(&icons::UNDO_2, 14.0, ink).group_color(palette.foreground)),
             "Un-settle thread",
+            None,
         )
-        .on_press(move |app: &mut App| app.set_settled(&thread_id, false))
-        .child(glyph(&icons::UNDO_2, 14.0, ink).group_color(palette.foreground))
     };
     el().pin(None, Some(0.0), Some(-4.0), Some(0.0))
         .group_opacity(0.0, 1.0)
@@ -1351,7 +1429,7 @@ fn card_line(glyph_el: El, words: El) -> El {
 
 fn card_words(words: String, palette: &Palette) -> El {
     text(words)
-        .font(CARD_TEXT)
+        .font(palette.ui(CARD_TEXT))
         .color(palette.foreground.alpha(0.75))
         .truncate()
         .shrink()
@@ -1390,7 +1468,7 @@ fn card_pull_request(
         )
         .child(
             text(format!("#{}", line.number))
-                .font(CARD_TEXT.mono())
+                .font(palette.ui(CARD_TEXT.mono()))
                 .color(palette.muted)
                 .font_features([(*b"tnum", 1)]),
         )
@@ -1403,7 +1481,7 @@ fn card_pull_request(
         item = item.child(
             text(format!("{kind} · {}", stack.size))
                 .key(format!("sidebar/hover-card/pr/{}/stack", line.number))
-                .font(CARD_TAG)
+                .font(palette.ui(CARD_TAG))
                 .color(palette.muted)
                 .pl(4.0),
         );
@@ -1439,7 +1517,7 @@ fn card_pull_requests(
         list = list.child(
             text(format!("+{hidden} more"))
                 .key("sidebar/hover-card/more")
-                .font(CARD_TEXT)
+                .font(palette.ui(CARD_TEXT))
                 .color(palette.muted)
                 .px(4.0)
                 .pt(4.0),
@@ -1565,7 +1643,7 @@ pub fn hover_card(app: &App, row_rect: [f32; 4], palette: &Palette) -> Option<[E
         .child(
             text(item.title.clone())
                 .key("sidebar/hover-card/title")
-                .font(CARD_TITLE)
+                .font(palette.ui(CARD_TITLE))
                 .color(palette.foreground)
                 .truncate()
                 .min_w(0.0),
@@ -1663,7 +1741,11 @@ fn menu_entry(
         .radius(metrics::RADIUS_SM)
         .child(glyph(action.icon(), 16.0, icon_ink))
         // At its natural width: the menu is as wide as its longest label (`max-content`).
-        .child(text(action.label()).font(type_::BODY).color(ink));
+        .child(
+            text(action.label())
+                .font(palette.ui(type_::BODY))
+                .color(ink),
+        );
     if let Some(open) = snooze_open.filter(|_| action == ThreadAction::Snooze) {
         entry = entry
             .has_popup(HasPopup::Menu)
@@ -1714,7 +1796,7 @@ fn snooze_item(item: &SidebarRow, preset: SnoozePreset, indent: f32, palette: &P
         .on_press(move |app: &mut App| app.snooze_thread(&thread_id, &until))
         .child(
             text(preset.label)
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.foreground),
         )
 }
@@ -1866,7 +1948,11 @@ fn confirm_card(pending: &PendingConfirm, width: f32, palette: &Palette) -> El {
                 .radius(metrics::CONTROL_RADIUS)
                 .fill(palette.destructive)
                 .hover_fill(palette.destructive.alpha(0.9))
-                .child(text("Confirm").font(type_::BODY_MEDIUM).color(Color::WHITE)),
+                .child(
+                    text("Confirm")
+                        .font(palette.ui(type_::BODY_MEDIUM))
+                        .color(Color::WHITE),
+                ),
         )
     } else {
         button(
@@ -1899,12 +1985,17 @@ fn confirm_card(pending: &PendingConfirm, width: f32, palette: &Palette) -> El {
         .transition_motion(POPOVER_MOTION, POPOVER_MOTION)
         .child(
             text(question)
-                .font(type_::BODY_MEDIUM)
+                .font(palette.ui(type_::BODY_MEDIUM))
                 .color(palette.foreground)
                 .wrap(),
         );
     if let Some(detail) = detail {
-        card = card.child(text(detail).font(type_::SMALL).color(palette.muted).wrap());
+        card = card.child(
+            text(detail)
+                .font(palette.ui(type_::SMALL))
+                .color(palette.muted)
+                .wrap(),
+        );
     }
     card.child(
         row()
@@ -1983,7 +2074,7 @@ fn section(key: &str, name: &str, count: usize, open: bool, palette: &Palette) -
             .hover_group()
             .child(
                 text(name.to_owned())
-                    .font(type_::SMALL_MEDIUM)
+                    .font(palette.ui(type_::SMALL_MEDIUM))
                     .color(palette.sidebar_muted)
                     .group_color(palette.sidebar_foreground)
                     .truncate()
@@ -1992,7 +2083,7 @@ fn section(key: &str, name: &str, count: usize, open: bool, palette: &Palette) -
             .child(row().grow(1.0).h(1.0))
             .child(
                 text(count.to_string())
-                    .font(type_::SMALL)
+                    .font(palette.ui(type_::SMALL))
                     .color(palette.sidebar_muted)
                     .group_color(palette.sidebar_foreground),
             )
@@ -2020,10 +2111,14 @@ fn pinned_label(count: usize, palette: &Palette) -> El {
         .gap(6.0)
         .center_y()
         .child(glyph(&icons::PIN, 12.0, ink))
-        .child(text("Pinned").font(type_::SMALL_MEDIUM).color(ink))
+        .child(
+            text("Pinned")
+                .font(palette.ui(type_::SMALL_MEDIUM))
+                .color(ink),
+        )
         .child(
             text(count.to_string())
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.sidebar_muted),
         )
         .child(
@@ -2068,7 +2163,7 @@ fn utility_button(
 /// `SidebarUtilityMenu`'s Back on a utility page: the arrow and `Back` across the footer, back to
 /// the chat the page replaced.
 fn back_button(palette: &Palette) -> El {
-    snappy(
+    let back = snappy(
         row()
             .key("sidebar/footer/back")
             .role("button")
@@ -2088,14 +2183,15 @@ fn back_button(palette: &Palette) -> El {
             )
             .child(
                 text("Back")
-                    .font(type_::BODY_MEDIUM)
+                    .font(palette.ui(type_::BODY_MEDIUM))
                     .color(palette.sidebar_muted.alpha(palette.sidebar_muted.a * 0.8))
                     .group_color(palette.sidebar_foreground)
                     .truncate()
                     .min_w(0.0),
             ),
     )
-    .on_press(App::close_panel)
+    .on_press(App::close_panel);
+    parts::tooltip(back, "Back", Some("Esc"))
 }
 
 /// `SidebarChromeFooter`: Settings, then the Pull requests, Issues and Usage entries this device
@@ -2116,7 +2212,7 @@ fn footer(app: &App, palette: &Palette) -> El {
     if app.panel.is_some() {
         return footer.child(back_button(palette)).child(update);
     }
-    let mut footer = footer.child(
+    let mut footer = footer.child(parts::tooltip(
         utility_button(
             "sidebar/settings",
             "Settings",
@@ -2125,9 +2221,11 @@ fn footer(app: &App, palette: &Palette) -> El {
             palette,
         )
         .on_press(|app: &mut App| app.open_overlay(Overlay::Settings)),
-    );
+        "Settings",
+        Some("Ctrl ,"),
+    ));
     if device.nav_pull_requests() {
-        footer = footer.child(
+        footer = footer.child(parts::tooltip(
             utility_button(
                 "sidebar/pull-requests",
                 "Pull requests",
@@ -2136,10 +2234,12 @@ fn footer(app: &App, palette: &Palette) -> El {
                 palette,
             )
             .on_press(|app: &mut App| app.open_panel(Panel::PullRequests)),
-        );
+            "Pull requests",
+            None,
+        ));
     }
     if device.nav_issues() {
-        footer = footer.child(
+        footer = footer.child(parts::tooltip(
             utility_button(
                 "sidebar/issues",
                 "Issues",
@@ -2148,10 +2248,12 @@ fn footer(app: &App, palette: &Palette) -> El {
                 palette,
             )
             .on_press(|app: &mut App| app.open_panel(Panel::Issues)),
-        );
+            "Issues",
+            None,
+        ));
     }
     if device.nav_usage() {
-        footer = footer.child(
+        footer = footer.child(parts::tooltip(
             utility_button(
                 "sidebar/usage",
                 "Usage",
@@ -2160,7 +2262,9 @@ fn footer(app: &App, palette: &Palette) -> El {
                 palette,
             )
             .on_press(|app: &mut App| app.open_overlay(Overlay::Usage)),
-        );
+            "Usage",
+            Some("Ctrl U"),
+        ));
     }
     footer.child(row().grow(1.0).h(1.0)).child(update)
 }
@@ -2172,7 +2276,7 @@ fn update_control(app: &App, palette: &Palette) -> El {
     let candidates =
         t3_client_runtime::provider_settings::update_candidates(&app.vm.settings.providers);
     if candidates.is_empty() {
-        return utility_button(
+        let control = utility_button(
             "sidebar/update",
             "Check for updates",
             &icons::REFRESH,
@@ -2180,8 +2284,8 @@ fn update_control(app: &App, palette: &Palette) -> El {
             palette,
         )
         .radius(16.0)
-        .help("Check for updates")
         .on_press(App::refresh_providers);
+        return parts::tooltip(control, "Check for updates", None);
     }
     let names = candidates
         .iter()
@@ -2191,7 +2295,7 @@ fn update_control(app: &App, palette: &Palette) -> El {
         })
         .collect::<Vec<_>>()
         .join(", ");
-    utility_button(
+    let control = utility_button(
         "sidebar/update",
         "Update everything",
         &icons::CIRCLE_ARROW_UP,
@@ -2199,12 +2303,12 @@ fn update_control(app: &App, palette: &Palette) -> El {
         palette,
     )
     .radius(16.0)
-    .help(format!("Update {names}"))
     .on_press(move |app: &mut App| {
         app.send(UiCommand::UpdateProviders {
             targets: candidates.clone(),
         });
-    })
+    });
+    parts::tooltip(control, format!("Update {names}"), None)
 }
 
 /// The list's empty state: one quiet centred line, and the way to a first project.
@@ -2225,7 +2329,7 @@ fn empty(has_projects: bool, palette: &Palette) -> El {
         .items_center()
         .child(
             text(words)
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(ink)
                 .align(Align::Center),
         );
@@ -2244,7 +2348,11 @@ fn empty(has_projects: bool, palette: &Palette) -> El {
                 .hover_fill(palette.row_hover)
                 .on_press(|app: &mut App| app.toggle_overlay(Overlay::AddProject))
                 .child(glyph(&icons::PLUS, 12.0, palette.muted))
-                .child(text("Add project").font(TINY_MEDIUM).color(palette.muted)),
+                .child(
+                    text("Add project")
+                        .font(palette.ui(TINY_MEDIUM))
+                        .color(palette.muted),
+                ),
         ));
     }
     block
@@ -2383,4 +2491,55 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
         column = column.child(confirm_card(pending, width, palette));
     }
     column
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, TextEdit};
+
+    use crate::app::tests::{app, rect, settle};
+
+    #[test]
+    fn another_threads_draft_shows_its_pen_and_discarding_it_clears_the_row() {
+        let (mut app, _sent) = app();
+        app.select_thread("old");
+        app.draft = TextEdit::new("Half a thought");
+        app.select_thread("new");
+        assert!(
+            app.vm
+                .sidebar
+                .inbox
+                .iter()
+                .any(|row| row.thread_id == "old" && row.has_unsent_draft),
+            "the thread left with a draft is marked"
+        );
+        let mut runtime = crate::app()
+            .init(move || app)
+            .headless_runtime((1300.0, 800.0), Env::new(true, 1.0));
+        settle(&mut runtime);
+        let pen = rect(&runtime, "sidebar/draft-indicator/old");
+        let project = rect(&runtime, "thread/old/project");
+        assert!(pen[0] < project[0], "the pen leads the top line");
+        assert!(runtime.presented("sidebar/draft-indicator/new").is_none());
+        let row = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("thread/old"))
+            .expect("the row");
+        assert!(row.fill.a > 0.0, "the draft's warm surface");
+
+        runtime.update(|app, _| app.discard_draft("old"));
+        settle(&mut runtime);
+        assert!(runtime.presented("sidebar/draft-indicator/old").is_none());
+        runtime.click("thread/old");
+        settle(&mut runtime);
+        assert!(runtime.state.draft.text.is_empty(), "the draft is gone");
+
+        let brand = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("sidebar/brand"))
+            .expect("the wordmark");
+        assert_eq!(brand.label.as_deref(), Some("R3"));
+    }
 }

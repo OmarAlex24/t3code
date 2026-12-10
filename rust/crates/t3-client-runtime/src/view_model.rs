@@ -332,6 +332,9 @@ pub struct SidebarRow {
     pub provider_instance: Option<String>,
     /// The thread's pull request badge, when it has one.
     pub pull_request: Option<RowPullRequest>,
+    /// Whether the thread holds an unsent composer draft while another thread is open
+    /// (`useThreadHasUnsentDraft`); see [`SidebarModel::mark_unsent_drafts`].
+    pub has_unsent_draft: bool,
 }
 
 /// A row's pull request badge (`resolveThreadPullRequestBadgePresentation`).

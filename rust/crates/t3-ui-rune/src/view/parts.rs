@@ -1,14 +1,89 @@
 //! Pieces the standalone panels (git, MCP, keybindings, environments) share: the [`Bind`] that
-//! connects a panel to whatever state hosts it, and the pills, banners and fields they draw.
+//! connects a panel to whatever state hosts it, the pills, banners and fields they draw, and the
+//! window's hover tooltips.
 
 use rune::{
-    Align, Color, Cursor, El, HasPopup, Icon, Shadow, Spring, TextEdit, col, el, row, text,
+    Align, Color, Cursor, El, HasPopup, Icon, Shadow, Side, Spring, TextEdit, Tx, col, el, row,
+    text,
 };
 use rune_kit::TextInput;
 
+use crate::app::{ActiveTooltip, App};
 use crate::theme::{Palette, metrics, type_};
-use crate::view::{ButtonLook, button, button_chrome, glyph};
+use crate::view::{ButtonLook, button, button_chrome, glyph, kbd};
 use crate::{icons, motion};
+
+/// How long the pointer rests on a control before its tooltip shows (`TooltipProvider`'s delay).
+pub const TOOLTIP_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+/// `TooltipPopup`'s `max-w-80`.
+const TOOLTIP_MAX_WIDTH: f32 = 320.0;
+/// `TooltipPopup`'s `sideOffset`.
+const TOOLTIP_GAP: f32 = 4.0;
+
+/// A hover tooltip (`ui/tooltip.tsx`) on `control`: once the pointer has rested on it for
+/// [`TOOLTIP_DELAY`] (one scheduled wake, nothing while idle), `words` and the `shortcut`
+/// keycap (written the portable way, `Ctrl N`) float above it in the window's top layer
+/// ([`tooltip_layer`]) until the pointer leaves. It anchors to `control`'s key, so an unkeyed
+/// control is returned as it was; it takes the control's hover handler, so wrap a child of a
+/// control that has its own.
+pub fn tooltip(control: El, words: impl Into<String>, shortcut: Option<&str>) -> El {
+    let Some(target) = control.key_ref().map(str::to_owned) else {
+        return control;
+    };
+    let tip = ActiveTooltip {
+        target,
+        text: words.into(),
+        shortcut: shortcut.map(str::to_owned),
+    };
+    control
+        .on_hover_change(move |app: &mut App, inside: bool, tx: &mut Tx| {
+            tx.local_only();
+            if inside {
+                app.tooltip = Some(tip.clone());
+            } else if app
+                .tooltip
+                .as_ref()
+                .is_some_and(|shown| shown.target == tip.target)
+            {
+                app.tooltip = None;
+            }
+        })
+        .hover_delays(TOOLTIP_DELAY, std::time::Duration::ZERO)
+}
+
+/// The tooltip showing (`TooltipPopup`): the popover pill above its control, flipped below it
+/// and kept inside the window where it does not fit, the words in `text-xs` then the keycap.
+/// It takes no input, so the pointer reaches what is under it.
+pub fn tooltip_layer(tip: &ActiveTooltip, palette: &Palette) -> El {
+    let pill = row()
+        .key("tooltip")
+        .role("tooltip")
+        .label(tip.text.clone())
+        .max_w(TOOLTIP_MAX_WIDTH)
+        .px(8.0)
+        .py(4.0)
+        .gap(6.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .fill(palette.popover)
+        .border(1.0, palette.border)
+        .shadow(
+            4.0,
+            6.0,
+            Color::BLACK.alpha(if palette.dark { 0.24 } else { 0.05 }),
+        )
+        .child(
+            text(tip.text.clone())
+                .font(palette.ui(type_::SMALL))
+                .color(palette.foreground)
+                .wrap()
+                .shrink()
+                .min_w(0.0),
+        )
+        .children(tip.shortcut.as_deref().map(|keys| kbd(keys, palette)))
+        .anchored(tip.target.clone(), Side::Top, Align::Center, TOOLTIP_GAP);
+    motion::popover_surface(pill, Side::Top, Align::Center)
+}
 
 pub use crate::icons::{
     ARROW_DOWN, GIT_COMMIT, GIT_PULL_REQUEST, GLOBE, KEYBOARD, LAPTOP, LINK, LOCK, MOON, PLUG,
@@ -631,4 +706,59 @@ pub fn group(key: String, rows: Vec<El>, palette: &Palette) -> El {
         });
     }
     surface
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Runtime};
+
+    use crate::app::App;
+    use crate::app::tests::{app, rect};
+
+    const DT: f64 = 1.0 / 60.0;
+
+    fn run(runtime: &mut Runtime<App>, seconds: f64) -> bool {
+        let (mut animating, mut elapsed) = (false, 0.0);
+        while elapsed < seconds - 1e-9 {
+            animating = runtime.frame(DT);
+            elapsed += DT;
+        }
+        animating
+    }
+
+    #[test]
+    fn a_rested_control_shows_its_tooltip_over_it_until_the_pointer_leaves() {
+        let (app, _sent) = app();
+        let mut runtime = crate::app()
+            .init(move || app)
+            .headless_runtime((1300.0, 800.0), Env::new(true, 1.0));
+        run(&mut runtime, 0.5);
+        let control = rect(&runtime, "sidebar/new-thread");
+        runtime.pointer_move(control[0] + control[2] / 2.0, control[1] + control[3] / 2.0);
+        run(&mut runtime, 0.2);
+        assert!(
+            runtime.presented("tooltip").is_none(),
+            "a pass shorter than the delay shows nothing"
+        );
+        run(&mut runtime, 0.6);
+        let tip = rect(&runtime, "tooltip");
+        let shown = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("tooltip"))
+            .expect("the tooltip");
+        assert_eq!(shown.role, "tooltip");
+        assert_eq!(shown.label.as_deref(), Some("New thread"));
+        assert!(
+            tip[1] + tip[3] <= control[1] + 0.5 || tip[1] >= control[1] + control[3] - 0.5,
+            "beside the control, not over it: {tip:?} {control:?}"
+        );
+        assert!(tip[0] >= 0.0, "inside the window: {tip:?}");
+        assert!(!run(&mut runtime, 0.3), "a shown tooltip draws no frames");
+
+        runtime.pointer_move(700.0, 400.0);
+        run(&mut runtime, 0.4);
+        assert!(runtime.presented("tooltip").is_none(), "leaving hides it");
+        assert!(runtime.state.tooltip.is_none());
+    }
 }

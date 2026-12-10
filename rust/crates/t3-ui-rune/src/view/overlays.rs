@@ -1,16 +1,20 @@
-//! Window overlays: the command palette, the Add project form, the background work dialog and
-//! the notice toast.
+//! Window overlays: the command palette, New thread's project picker, the Add project form, the
+//! background work dialog and the notice toast.
 
 use rune::tok::TextStyle;
-use rune::{Align, Cursor, El, Key, KeyEvent, ScrollSpec, Side, Spring, Tx, col, el, row, text};
+use rune::{
+    Align, Cursor, El, Key, KeyEvent, ScrollSpec, Side, Spring, TextEdit, Tx, col, el, row, text,
+};
 use rune_kit::TextInput;
 use t3_client_runtime::store::NoticeTone;
 use t3_client_runtime::view_model::background_work::BackgroundTask;
 use t3_client_runtime::view_model::palette::{
     PaletteAction, PaletteAppearance, PaletteItem, PaletteSubmenu, PaletteThread,
 };
+use t3_client_runtime::view_model::{ProjectBadge, SidebarModel};
+use t3_contracts::base::WireString as _;
 
-use crate::app::App;
+use crate::app::{App, Overlay};
 use crate::theme::{Palette, metrics, type_};
 use crate::view::{ButtonLook, MAC, button, glyph, parts, shortcut_label};
 use crate::{icons, motion};
@@ -427,7 +431,8 @@ fn search_row(app: &App, palette: &Palette) -> El {
         .on_submit(|app: &mut App, tx: &mut Tx| app.palette_activate(tx))
         .build(&kit);
     let addon = if app.palette_submenu.is_some() {
-        el().key("palette/back")
+        let back = el()
+            .key("palette/back")
             .role("button")
             .label("Back")
             .size(16.0, 16.0)
@@ -436,7 +441,8 @@ fn search_row(app: &App, palette: &Palette) -> El {
             .on_press(|app: &mut App| {
                 app.palette_back();
             })
-            .child(glyph(&icons::ARROW_LEFT, 16.0, palette.icon_muted))
+            .child(glyph(&icons::ARROW_LEFT, 16.0, palette.icon_muted));
+        parts::tooltip(back, "Back", Some("Backspace"))
     } else {
         glyph(&icons::SEARCH, 16.0, palette.icon_muted)
     };
@@ -716,9 +722,10 @@ pub fn background_work(app: &App, palette: &Palette, window_height: f32) -> Vec<
 /// The notice toast at the bottom right, while there is one.
 pub fn notice(app: &App, palette: &Palette) -> Option<El> {
     let notice = app.vm.notice.as_ref()?;
+    // `TOAST_ICONS`: info reads as information, not as a success.
     let (glyph_icon, ink) = match notice.tone {
-        NoticeTone::Info => (&icons::CIRCLE_CHECK, palette.success),
-        NoticeTone::Error => (&icons::CIRCLE_X, palette.error),
+        NoticeTone::Info => (&icons::INFO, palette.info),
+        NoticeTone::Error => (&icons::CIRCLE_ALERT, palette.error),
     };
     let toast = palette
         .popover(
@@ -745,13 +752,706 @@ pub fn notice(app: &App, palette: &Palette) -> Option<El> {
                 .wrap()
                 .shrink(),
         )
-        .child(
+        .child(parts::tooltip(
             crate::view::icon_button("notice/dismiss", "Dismiss", &icons::X, palette)
                 .on_press(App::dismiss_notice),
-        );
+            "Dismiss",
+            None,
+        ));
     let inset = 20.0;
     Some(motion::toast_surface(
         toast.pin(None, None, Some(inset), Some(inset)),
         inset,
     ))
+}
+
+/// What New thread's picker calls the server's scratch project (`SCRATCH_PROJECT_TITLE`).
+pub const NO_PROJECT: &str = "No project";
+
+/// New thread's picker state ([`Overlay::NewThread`]).
+#[derive(Debug, Default)]
+pub struct NewThreadPicker {
+    /// The search.
+    pub query: TextEdit,
+    /// The highlighted row.
+    pub index: usize,
+    /// The scratch project No project added, whose thread starts once it reaches the shell.
+    pub pending_scratch: Option<String>,
+}
+
+/// A project row of New thread's picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickerProject {
+    /// The project.
+    pub id: String,
+    /// How the sidebar names it (`owner/repo`).
+    pub title: String,
+    /// Its folder on the server.
+    pub workspace_root: String,
+    /// Its monogram, until its icon loads.
+    pub badge: ProjectBadge,
+    /// Whether it is pinned to the top.
+    pub pinned: bool,
+    /// Whether the open thread is in it.
+    pub current: bool,
+    /// Its `⌘1`–`⌘9`, among the projects shown.
+    pub number: Option<usize>,
+}
+
+/// One row of New thread's picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewThreadChoice {
+    /// A thread in this project.
+    Project(PickerProject),
+    /// A thread in no project (the server's scratch project).
+    NoProject,
+}
+
+impl NewThreadChoice {
+    fn key(&self) -> String {
+        match self {
+            Self::Project(project) => format!("new-thread/project/{}", project.id),
+            Self::NoProject => "new-thread/no-project".to_owned(),
+        }
+    }
+}
+
+/// The picker's rows for its query (`buildNewThreadInProjectItems`): pinned projects, then the
+/// rest by their latest thread, with No project after the pinned ones and the first other
+/// (`newThreadNoProjectIndex`); the projects shown take `⌘1`–`⌘9` in order.
+#[must_use]
+pub fn new_thread_choices(app: &App) -> Vec<NewThreadChoice> {
+    let query = parts::query(&app.new_thread.query);
+    let current = app.ui.selected_thread.as_deref();
+    let (mut projects, scratch_offered) = app.store.read(|state| {
+        let scratch = state
+            .config()
+            .and_then(|config| config.scratch_workspace_root.as_ref())
+            .map(ToString::to_string);
+        let current_project = current
+            .and_then(|thread_id| state.thread_or_archived(thread_id))
+            .map(|thread| thread.project_id.to_string());
+        let latest = |project_id: &str| {
+            state
+                .threads()
+                .iter()
+                .filter(|thread| thread.project_id.as_str() == project_id)
+                .map(|thread| thread.updated_at.epoch_millis())
+                .max()
+                .unwrap_or(i64::MIN)
+        };
+        let mut projects: Vec<(PickerProject, i64)> = state
+            .projects()
+            .iter()
+            .filter(|project| Some(project.workspace_root.as_str()) != scratch.as_deref())
+            .map(|project| {
+                let id = project.id.to_string();
+                let recent = latest(&id);
+                (
+                    PickerProject {
+                        title: SidebarModel::project_label(state, &id),
+                        workspace_root: project.workspace_root.as_str().to_owned(),
+                        badge: ProjectBadge::for_name(project.title.as_str()),
+                        pinned: project.pinned_at.as_ref().is_some_and(Option::is_some),
+                        current: current_project.as_deref() == Some(id.as_str()),
+                        number: None,
+                        id,
+                    },
+                    recent,
+                )
+            })
+            .collect();
+        projects.sort_by_key(|(project, recent)| (!project.pinned, std::cmp::Reverse(*recent)));
+        (
+            projects
+                .into_iter()
+                .map(|(project, _)| project)
+                .collect::<Vec<_>>(),
+            scratch.is_some(),
+        )
+    });
+    let pinned = projects.iter().filter(|project| project.pinned).count();
+    let no_project_at = (pinned + 1).min(projects.len());
+    projects.retain(|project| parts::matches(&query, &[&project.title, &project.workspace_root]));
+    for (index, project) in projects.iter_mut().take(9).enumerate() {
+        project.number = Some(index + 1);
+    }
+    let shown_pinned = projects.iter().filter(|project| project.pinned).count();
+    let mut choices: Vec<NewThreadChoice> =
+        projects.into_iter().map(NewThreadChoice::Project).collect();
+    if scratch_offered && parts::matches(&query, &["no project", "without project", "none"]) {
+        let at = if query.is_empty() {
+            no_project_at
+        } else {
+            (shown_pinned + 1).min(choices.len())
+        };
+        choices.insert(at.min(choices.len()), NewThreadChoice::NoProject);
+    }
+    choices
+}
+
+/// Starts the thread `choice` names.
+fn pick(app: &mut App, choice: &NewThreadChoice) {
+    match choice {
+        NewThreadChoice::Project(project) => app.new_thread_in(&project.id),
+        NewThreadChoice::NoProject => app.new_thread_without_project(),
+    }
+}
+
+/// Starts the thread the highlighted row names.
+fn pick_highlighted(app: &mut App) {
+    let choices = new_thread_choices(app);
+    if let Some(choice) = choices.get(app.new_thread.index.min(choices.len().saturating_sub(1))) {
+        pick(app, choice);
+    }
+}
+
+/// `↑ ↓` move the highlight, `Enter` picks it, `⌘1`–`⌘9` pick a project at once, `⌥⌘N` No
+/// project, and `Backspace` in the empty search goes back to the palette.
+fn new_thread_keys(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(typed) = crate::app::command_char(event) {
+        let choices = new_thread_choices(app);
+        let choice = match typed {
+            'n' if event.mods.alt => choices
+                .iter()
+                .find(|choice| **choice == NewThreadChoice::NoProject),
+            '1'..='9' if !event.mods.alt && !event.mods.shift => {
+                let number = typed as usize - '0' as usize;
+                choices.iter().find(|choice| {
+                    matches!(choice, NewThreadChoice::Project(project) if project.number == Some(number))
+                })
+            }
+            _ => return false,
+        };
+        if let Some(choice) = choice.cloned() {
+            pick(app, &choice);
+        }
+        return true;
+    }
+    match event.key {
+        Key::Down | Key::Up => {
+            let count = new_thread_choices(app).len();
+            if count > 0 {
+                let last = count - 1;
+                let index = app.new_thread.index.min(last);
+                app.new_thread.index = if event.key == Key::Down {
+                    (index + 1).min(last)
+                } else {
+                    index.saturating_sub(1)
+                };
+                if let Some(choice) = new_thread_choices(app).get(app.new_thread.index) {
+                    tx.scroll_into_view_in("new-thread/results", choice.key());
+                }
+            }
+        }
+        Key::Enter => pick_highlighted(app),
+        Key::Backspace
+            if app.new_thread.query.text.is_empty()
+                && !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift) =>
+        {
+            app.open_overlay(Overlay::Palette);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// `ProjectLocationDescription`: `Current · Local · /path`, or a linked server's machine and
+/// name before the path.
+fn project_location(app: &App, project: &PickerProject, palette: &Palette) -> El {
+    let ink = faint(palette);
+    let (paired, label, machine) = app.store.read(|state| {
+        let config = state.config();
+        (
+            state
+                .server_link()
+                .is_some_and(|link| link.kind == t3_client_runtime::store::ServerLinkKind::Paired),
+            config.map(|config| config.environment.label.as_str().to_owned()),
+            config.and_then(|config| config.environment.platform.machine),
+        )
+    });
+    let mut line = row().w_full().h(16.0).gap(4.0).center_y().min_w(0.0);
+    if project.current {
+        line = line
+            .child(text("Current").font(type_::SMALL).color(ink))
+            .child(meta_dot(palette));
+    }
+    let mut place = row().gap(4.0).center_y().min_w(0.0).shrink();
+    if paired {
+        place = place.child(glyph(
+            crate::view::sidebar::machine_icon(machine),
+            12.0,
+            ink,
+        ));
+    }
+    let place_label = if paired {
+        label.unwrap_or_else(|| "Remote".to_owned())
+    } else {
+        "Local".to_owned()
+    };
+    line.child(
+        place.child(
+            text(place_label)
+                .font(type_::SMALL)
+                .color(ink)
+                .truncate()
+                .min_w(0.0),
+        ),
+    )
+    .child(meta_dot(palette))
+    .child(
+        text(project.workspace_root.clone())
+            .font(type_::SMALL)
+            .color(ink)
+            .truncate()
+            .grow(1.0)
+            .min_w(0.0),
+    )
+}
+
+/// The pin toggle a project row offers: shown while pinned, else while the row is hovered.
+fn pin_toggle(project: &PickerProject, palette: &Palette) -> El {
+    let (label, glyph_icon) = if project.pinned {
+        ("Unpin project", &icons::PIN_OFF)
+    } else {
+        ("Pin project", &icons::PIN)
+    };
+    let (project_id, pinned) = (project.id.clone(), project.pinned);
+    let control = el()
+        .key(format!("new-thread/project/{}/pin", project.id))
+        .role("button")
+        .label(label)
+        .size(24.0, 24.0)
+        .radius(metrics::CONTROL_RADIUS)
+        .center()
+        .cursor(Cursor::Pointer)
+        .hover_fill(palette.wash(0.08))
+        .on_press(move |app: &mut App| app.set_project_pinned(&project_id, !pinned))
+        .child(glyph(
+            if project.pinned {
+                &icons::PIN
+            } else {
+                glyph_icon
+            },
+            14.0,
+            if project.pinned {
+                palette.foreground
+            } else {
+                faint(palette)
+            },
+        ));
+    let control = if project.pinned {
+        control
+    } else {
+        control.group_opacity(0.0, 1.0)
+    };
+    parts::tooltip(control, label, None)
+}
+
+/// One project row: its icon, how the list names it and where it lives, the pin, then `⌘N`.
+fn project_row(
+    app: &App,
+    index: usize,
+    project: &PickerProject,
+    active: bool,
+    palette: &Palette,
+) -> El {
+    let icon = match app.favicons.as_deref() {
+        Some(cache) => crate::favicons::project_icon(
+            cache,
+            &project.workspace_root,
+            &project.badge,
+            16.0,
+            palette,
+        ),
+        None => crate::view::monogram(&project.badge, palette),
+    };
+    let choice = NewThreadChoice::Project(project.clone());
+    let mut entry = row()
+        .key(choice.key())
+        .role("option")
+        .label(project.title.clone())
+        .checked(active)
+        .w_full()
+        .min_h(28.0)
+        .px(8.0)
+        .py(6.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::CONTROL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .hover_group()
+        .on_press(move |app: &mut App| {
+            app.new_thread.index = index;
+            pick(app, &choice);
+        })
+        .child(el().h(20.0).center().child(icon))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(project.title.clone())
+                        .font(TITLE)
+                        .color(if active {
+                            palette.accent_foreground
+                        } else {
+                            palette.foreground
+                        })
+                        .truncate()
+                        .min_w(0.0),
+                )
+                .child(project_location(app, project, palette)),
+        )
+        .child(pin_toggle(project, palette));
+    if let Some(number) = project.number {
+        entry = entry.child(
+            text(shortcut_label(&format!("Ctrl {number}"), MAC))
+                .key(format!("new-thread/project/{}/shortcut", project.id))
+                .font(SHORTCUT)
+                .color(palette.secondary),
+        );
+    }
+    if active {
+        motion::hover_surface(entry.fill(palette.accent), palette.accent)
+    } else {
+        motion::hover_surface(entry, palette.wash(0.09))
+    }
+}
+
+/// No project: the dashed square, then `⌥⌘N`.
+fn no_project_row(index: usize, active: bool, palette: &Palette) -> El {
+    let entry = row()
+        .key(NewThreadChoice::NoProject.key())
+        .role("option")
+        .label(NO_PROJECT)
+        .checked(active)
+        .w_full()
+        .min_h(28.0)
+        .px(8.0)
+        .py(6.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::CONTROL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .on_press(move |app: &mut App| {
+            app.new_thread.index = index;
+            app.new_thread_without_project();
+        })
+        .child(
+            el().h(20.0)
+                .center()
+                .child(glyph(&icons::SQUARE_DASHED, 16.0, palette.icon_muted)),
+        )
+        .child(
+            text(NO_PROJECT)
+                .font(TITLE)
+                .color(if active {
+                    palette.accent_foreground
+                } else {
+                    palette.foreground
+                })
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(
+            text(shortcut_label("Ctrl Alt N", MAC))
+                .key("new-thread/no-project/shortcut")
+                .font(SHORTCUT)
+                .color(palette.secondary),
+        );
+    if active {
+        motion::hover_surface(entry.fill(palette.accent), palette.accent)
+    } else {
+        motion::hover_surface(entry, palette.wash(0.09))
+    }
+}
+
+/// The picker's search row: `←` back to the palette, then `Search...`.
+fn new_thread_search(app: &App, palette: &Palette) -> El {
+    let search = TextInput::new(&app.new_thread.query)
+        .placeholder("Search...")
+        .label("Search projects")
+        .plain()
+        .width(None)
+        .autofocus()
+        .on_edit(|app: &mut App| &mut app.new_thread.query)
+        .on_change(|app: &mut App, _: &mut Tx| app.new_thread.index = 0)
+        .on_submit(|app: &mut App, _: &mut Tx| pick_highlighted(app))
+        .build(&palette.kit());
+    let back = parts::tooltip(
+        el().key("new-thread/back")
+            .role("button")
+            .label("Back")
+            .size(16.0, 16.0)
+            .center()
+            .cursor(Cursor::Pointer)
+            .on_press(|app: &mut App| app.open_overlay(Overlay::Palette))
+            .child(glyph(&icons::ARROW_LEFT, 16.0, palette.icon_muted)),
+        "Back",
+        Some("Backspace"),
+    );
+    row().w_full().px(8.0).py(6.0).child(
+        row()
+            .w_full()
+            .h(34.0)
+            .px(12.0)
+            .gap(5.0)
+            .center_y()
+            .child(back)
+            .child(el().grow(1.0).min_w(0.0).child(search)),
+    )
+}
+
+/// The `Projects` group: each choice, the highlighted one lit.
+fn new_thread_results(app: &App, choices: &[NewThreadChoice], palette: &Palette) -> El {
+    let highlighted = app.new_thread.index.min(choices.len().saturating_sub(1));
+    let mut results = col()
+        .key("new-thread/results")
+        .role("listbox")
+        .label("Projects")
+        .w_full()
+        .padding(8.0)
+        .motion(Spring::NONE);
+    results = results.child(if choices.is_empty() {
+        text("No matching projects.")
+            .key("new-thread/empty")
+            .font(TITLE)
+            .color(palette.muted)
+            .align(Align::Center)
+            .w_full()
+            .py(32.0)
+    } else {
+        text("Projects")
+            .font(type_::SMALL_MEDIUM)
+            .color(palette.muted)
+            .px(8.0)
+            .py(6.0)
+    });
+    for (index, choice) in choices.iter().enumerate() {
+        let active = index == highlighted;
+        results = results.child(match choice {
+            NewThreadChoice::Project(project) => project_row(app, index, project, active, palette),
+            NewThreadChoice::NoProject => no_project_row(index, active, palette),
+        });
+    }
+    results
+}
+
+/// `CommandFooter` for the picker: `↑ ↓ Navigate`, `Enter Select`, `Backspace Back`, `Esc Close`.
+fn new_thread_footer(palette: &Palette) -> El {
+    let arrow =
+        |icon: &'static rune::Icon| footer_key(glyph(icon, 12.0, palette.foreground), palette);
+    row()
+        .key("new-thread/footer")
+        .w_full()
+        .px(16.0)
+        .py(10.0)
+        .gap(12.0)
+        .center_y()
+        .fill(palette.wash(0.025))
+        .border_sides([1.0, 0.0, 0.0, 0.0], palette.wash(0.07))
+        .child(hint(
+            vec![arrow(&icons::ARROW_UP), arrow(&icons::ARROW_DOWN)],
+            "Navigate",
+            palette,
+        ))
+        .child(hint(vec![footer_word("Enter", palette)], "Select", palette))
+        .child(hint(
+            vec![footer_word("Backspace", palette)],
+            "Back",
+            palette,
+        ))
+        .child(hint(vec![footer_word("Esc", palette)], "Close", palette))
+}
+
+/// New thread's project picker (`chat.new`): the palette's glass dialog with `← Search...`, the
+/// `Projects` group (each project's icon, name, `Current · Local · /path`, its pin and `⌘N`, and
+/// No project with `⌥⌘N`) and the keycap footer. Picking one starts a thread there and focuses
+/// the composer.
+pub fn new_thread_picker(app: &App, palette: &Palette, window_height: f32) -> Vec<El> {
+    let (width, height) = metrics::PALETTE_SIZE;
+    let choices = new_thread_choices(app);
+    let panel = palette
+        .dialog(
+            col()
+                .key("new-thread/picker")
+                .role("dialog")
+                .label("New thread")
+                .w_full()
+                .max_w(width)
+                .max_h(height)
+                .clip_rounded(metrics::RADIUS_DIALOG),
+        )
+        .modal(true, App::close_overlay)
+        .on_key_preview(new_thread_keys)
+        .child(new_thread_search(app, palette))
+        .child(
+            new_thread_results(app, &choices, palette)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(24.0)
+                .shrink()
+                .min_h(0.0),
+        )
+        .child(new_thread_footer(palette));
+    let top = (window_height * 0.25)
+        .min(window_height * 0.9 - 420.0)
+        .max(window_height * 0.1);
+    vec![
+        motion::dialog_backdrop(palette.backdrop("new-thread/scrim")),
+        motion::dialog_surface(
+            col()
+                .key("new-thread/layer")
+                .absolute(0.0, top)
+                .w_full()
+                .items_center()
+                .px(16.0)
+                .child(panel),
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Key, KeyEvent, Mods};
+    use serde_json::json;
+    use t3_client_runtime::store::NoticeTone;
+    use t3_client_runtime::wire::ShellStreamItem;
+
+    use super::{NewThreadChoice, new_thread_choices};
+    use crate::app::tests::{app, config, golden, sent, settle};
+    use crate::app::{Overlay, UiCommand, now_ms};
+
+    #[test]
+    fn a_notice_leaves_once_its_lifetime_has_passed_and_info_is_not_a_success() {
+        let (app, _sent) = app();
+        let store = app.store.clone();
+        let mut runtime = crate::app()
+            .init(move || app)
+            .headless_runtime((1300.0, 800.0), Env::new(true, 1.0));
+        settle(&mut runtime);
+        store.update(|state| state.push_notice(NoticeTone::Info, "Path copied"));
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("notice").is_some(),
+            "a fresh notice shows"
+        );
+        let status = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("notice"))
+            .expect("the toast");
+        assert_eq!(status.role, "status");
+
+        store.update(|state| {
+            state.push_notice_at(NoticeTone::Error, "Could not open", now_ms() - 9_000);
+        });
+        settle(&mut runtime);
+        assert!(
+            runtime.state.vm.notice.is_none(),
+            "an error notice past its 8 s leaves without a press"
+        );
+    }
+
+    #[test]
+    fn new_thread_lists_pinned_projects_first_numbers_them_and_offers_no_project() {
+        let (mut app, mut receiver) = app();
+        let project = |id: &str, title: &str, pinned: bool| {
+            let mut project = golden("OrchestrationProjectShell", "sample0");
+            project["id"] = json!(id);
+            project["title"] = json!(title);
+            project["workspaceRoot"] = json!(format!("/w/{title}"));
+            project["pinnedAt"] = if pinned {
+                json!("2026-12-08T07:00:00.000Z")
+            } else {
+                json!(null)
+            };
+            project
+        };
+        let projects = json!([
+            project("p1", "t3code", false),
+            project("p2", "harbor", true),
+            project("p3", "atlas", false),
+            project("scratch", "No project", false),
+        ]);
+        app.store.update(|state| {
+            let mut shell = json!({ "kind": "snapshot", "snapshot": {
+                "schemaVersion": 1, "snapshotSequence": 9, "threads": [],
+                "archivedThreads": [], "projects": projects,
+            }});
+            shell["snapshot"]["threads"] = json!(
+                state
+                    .threads()
+                    .iter()
+                    .map(|thread| serde_json::to_value(thread).expect("a thread"))
+                    .collect::<Vec<_>>()
+            );
+            state.apply_shell_item(ShellStreamItem::decode(&shell).expect("a snapshot"));
+            state.set_config(config(|config| {
+                config["scratchWorkspaceRoot"] = json!("/w/No project");
+            }));
+        });
+        app.refresh();
+        app.select_thread("new");
+        app.new_thread();
+        assert_eq!(app.overlay, Overlay::NewThread);
+        let choices = new_thread_choices(&app);
+        let names: Vec<(String, Option<usize>)> = choices
+            .iter()
+            .map(|choice| match choice {
+                NewThreadChoice::Project(project) => (project.id.clone(), project.number),
+                NewThreadChoice::NoProject => ("none".to_owned(), None),
+            })
+            .collect();
+        assert_eq!(names[0], ("p2".to_owned(), Some(1)), "pinned first");
+        assert_eq!(names[1].1, Some(2));
+        assert_eq!(
+            names[2],
+            ("none".to_owned(), None),
+            "No project after the pinned ones and the first other"
+        );
+        assert!(
+            choices.iter().all(|choice| !matches!(
+                choice,
+                NewThreadChoice::Project(project) if project.id == "scratch"
+            )),
+            "the scratch project is No project, not a row of its own"
+        );
+        assert!(choices.iter().any(|choice| matches!(
+            choice,
+            NewThreadChoice::Project(project) if project.id == "p1" && project.current
+        )));
+
+        app.new_thread.query = rune::TextEdit::new("atl");
+        assert_eq!(new_thread_choices(&app).len(), 1, "the search filters");
+        app.new_thread.query = rune::TextEdit::default();
+
+        sent(&mut receiver);
+        let mut runtime = crate::app()
+            .init(move || app)
+            .headless_runtime((1300.0, 800.0), Env::new(true, 1.0));
+        settle(&mut runtime);
+        assert!(runtime.presented("new-thread/picker").is_some());
+        assert!(
+            runtime
+                .presented("new-thread/no-project/shortcut")
+                .is_some()
+        );
+        runtime.key(KeyEvent {
+            key: Key::Command('1'),
+            mods: Mods {
+                cmd: true,
+                ..Mods::default()
+            },
+        });
+        settle(&mut runtime);
+        let created: Vec<UiCommand> = std::iter::from_fn(|| receiver.try_recv().ok())
+            .filter(|command| matches!(command, UiCommand::CreateThread { .. }))
+            .collect();
+        assert!(
+            matches!(created.as_slice(), [UiCommand::CreateThread { project_id, .. }] if project_id == "p2"),
+            "⌘1 starts a thread in the first project: {created:?}"
+        );
+        assert_eq!(runtime.state.overlay, Overlay::None);
+    }
 }

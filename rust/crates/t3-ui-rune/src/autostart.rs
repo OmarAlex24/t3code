@@ -145,7 +145,7 @@ pub async fn start(options: &AutoStart) -> Result<Started, ClientError> {
     };
     if is_live_t3_home(&home) {
         return Err(ClientError::Process(format!(
-            "{} belongs to the TypeScript T3 Code app; pass --state-dir <dir> or --isolated",
+            "{} belongs to the official T3 Code app, not R3; pass --state-dir <dir> or --isolated",
             home.display()
         )));
     }
@@ -237,7 +237,7 @@ async fn spawn(
     tracing::info!(
         origin = server.endpoint().origin(),
         pid = server.pid(),
-        "started the app's T3 server"
+        "started R3's server"
     );
     let managed = ManagedServer {
         server,
